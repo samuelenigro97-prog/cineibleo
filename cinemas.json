@@ -1,0 +1,22 @@
+[
+  {
+    "id": "madison",
+    "nome": "Madison",
+    "citta": "Ragusa",
+    "colore_principale": "#06121E",
+    "colore_secondario": "#2CB7C6",
+    "url_fonte": "https://madisoncinemas.it/programmazione-cinema-madison-ragusa/",
+    "tipo_fonte": "madison",
+    "attivo": true
+  },
+  {
+    "id": "giardino",
+    "nome": "Cine Teatro Giardino",
+    "citta": "Pozzallo",
+    "colore_principale": "#1E7A34",
+    "colore_secondario": "#4ADE80",
+    "url_fonte": "https://www.cinegiardino.it/programmazione",
+    "tipo_fonte": "cinegiardino",
+    "attivo": true
+  }
+]
