@@ -1476,34 +1476,111 @@ def resolve_screening_dates(screenings: list[dict], today: date) -> list[dict]:
     return resolved
 
 
-def render_screenings(screenings: list[dict], today: date) -> str:
+# A showtime stays on the page until the screening has been over for a
+# while: it leaves only once the clock passes start + runtime +
+# SHOWTIME_GRACE_MINUTES. Films without a known runtime use the default.
+DEFAULT_RUNTIME_MINUTES = 120
+SHOWTIME_GRACE_MINUTES = 20
+
+
+def _showtime_start(day_date: date, hhmm: object) -> datetime | None:
+    """Local (Europe/Rome) start datetime of an 'HH:MM' showtime on the
+    given day, or None when the label cannot be parsed."""
+    try:
+        hours_s, minutes_s = str(hhmm).split(":")[:2]
+        hours, minutes = int(hours_s), int(minutes_s)
+    except (TypeError, ValueError):
+        return None
+    if not (0 <= hours <= 47 and 0 <= minutes <= 59):
+        return None
+    midnight = datetime(day_date.year, day_date.month, day_date.day, tzinfo=ROME)
+    return midnight + timedelta(hours=hours, minutes=minutes)
+
+
+def _removal_instant(
+    day_date: date, hhmm: object, runtime: object
+) -> datetime | None:
+    """When a showtime leaves the page: start + runtime + grace.
+    None when the label cannot be parsed (such showtimes never expire)."""
+    start = _showtime_start(day_date, hhmm)
+    if start is None:
+        return None
+    runtime_min = (
+        runtime
+        if isinstance(runtime, (int, float))
+        and not isinstance(runtime, bool)
+        and runtime > 0
+        else DEFAULT_RUNTIME_MINUTES
+    )
+    return start + timedelta(minutes=runtime_min + SHOWTIME_GRACE_MINUTES)
+
+
+def _showtime_expired(
+    day_date: date, hhmm: object, runtime: object, now: datetime
+) -> bool:
+    """True when the showtime's removal instant has passed at `now`."""
+    remove_at = _removal_instant(day_date, hhmm, runtime)
+    return remove_at is not None and now > remove_at
+
+
+def render_screenings(
+    screenings: list[dict],
+    today: date,
+    runtime: object = None,
+    now: datetime | None = None,
+) -> str:
     """Showtimes in plain sight: one row per day, big time badges.
 
     Rows and badges carry data-date / data-time attributes so the page's
     inline script can mark past showtimes, highlight the next one and
-    flag films currently on screen, using the visitor's clock.
+    flag films currently on screen, using the visitor's clock. Each
+    badge also carries data-dt (its local start) and data-remove-at
+    (start + runtime + grace): a showtime already past its removal
+    instant at generation time is not emitted at all, and the page's
+    cleanup script drops it later when the visitor's clock passes the
+    same instant. A day row whose showtimes were all dropped goes away
+    too; a day that never had showtimes (unconfirmed listings) keeps
+    its row.
     """
+    if now is None:
+        now = datetime.now(ROME)
     rows = []
     for screening in resolve_screening_dates(screenings, today):
         day = screening["day"]
+        row_date = None
         if screening.get("date"):
-            day += " " + date.fromisoformat(screening["date"]).strftime("%d/%m")
+            row_date = date.fromisoformat(screening["date"])
+            day += " " + row_date.strftime("%d/%m")
         urls = screening.get("urls") or {}
         badges = []
         for time in screening["times"]:
             label = html.escape(time)
+            start = _showtime_start(row_date, time) if row_date else None
+            remove_at = (
+                _removal_instant(row_date, time, runtime) if row_date else None
+            )
+            if remove_at is not None and now > remove_at:
+                # The screening ended more than the grace ago: gone.
+                continue
+            stamp = ""
+            if start is not None and remove_at is not None:
+                dt_attr = start.strftime("%Y-%m-%dT%H:%M")
+                rm_attr = remove_at.strftime("%Y-%m-%dT%H:%M")
+                stamp = f' data-dt="{dt_attr}" data-remove-at="{rm_attr}"'
             url = urls.get(time)
             if url:
                 # Same chip, but tappable: it opens the booking page of
                 # this exact screening (Webtic performance link).
                 badges.append(
-                    f'<a class="time" data-time="{label}" href="{html.escape(str(url), quote=True)}"'
+                    f'<a class="time" data-time="{label}"{stamp} href="{html.escape(str(url), quote=True)}"'
                     f' target="_blank" rel="noopener">{label}</a>'
                 )
             else:
                 badges.append(
-                    f'<span class="time" data-time="{label}">{label}</span>'
+                    f'<span class="time" data-time="{label}"{stamp}>{label}</span>'
                 )
+        if screening["times"] and not badges:
+            continue
         times = "".join(badges)
         date_attr = (
             f' data-date="{html.escape(str(screening["date"]))}"'
@@ -1772,11 +1849,17 @@ def render_page(
         elif release and cutoff <= release <= today:
             recent.append((release, film))
 
-    now_hhmm = datetime.now(ROME).strftime("%H:%M")
+    now_dt = datetime.now(ROME)
+    now_hhmm = now_dt.strftime("%H:%M")
     today_iso = today.isoformat()
 
-    def card_detail(showing: dict) -> str:
-        detail = render_screenings(showing["screenings"], today)
+    def card_detail(film: dict, showing: dict) -> str:
+        detail = render_screenings(
+            showing["screenings"],
+            today,
+            runtime=film.get("runtime"),
+            now=now_dt,
+        )
         if showing.get("orari_da_confermare"):
             detail = (
                 '<div class="badges"><span class="badge badge-unconfirmed">'
@@ -1797,14 +1880,15 @@ def render_page(
                 continue
             film, in_list = pair
             resolved = resolve_screening_dates(showing["screenings"], today)
-            todays_times = sorted(
+            live_times = sorted(
                 t
                 for s in resolved
                 if s.get("date") == today_iso
                 for t in s["times"]
+                if not _showtime_expired(today, t, film.get("runtime"), now_dt)
             )
-            if todays_times:
-                oggi_entries.append((todays_times[0], fold(film["title_it"]), cinema, film, showing))
+            if live_times:
+                oggi_entries.append((live_times[0], fold(film["title_it"]), cinema, film, showing))
             elif showing.get("orari_da_confermare") and any(
                 s.get("date") == today_iso for s in resolved
             ):
@@ -1833,11 +1917,11 @@ def render_page(
         pross_entries.sort(key=lambda e: (0 if e[2] else 1, fold(e[0]["title_it"])))
 
         in_sala_cards = [
-            film_card(f, card_detail(s), in_sala=True, cinema=cinema)
+            film_card(f, card_detail(f, s), in_sala=True, cinema=cinema)
             for f, s, _ in in_sala_entries
         ]
         pross_cards = [
-            film_card(f, card_detail(s), in_sala=False, cinema=cinema)
+            film_card(f, card_detail(f, s), in_sala=False, cinema=cinema)
             for f, s, _ in pross_entries
         ]
 
@@ -1873,7 +1957,7 @@ def render_page(
 
     oggi_entries.sort(key=lambda x: (x[0], x[1]))
     oggi_cards = [
-        film_card(film, card_detail(showing), in_sala=True, cinema=cinema)
+        film_card(film, card_detail(film, showing), in_sala=True, cinema=cinema)
         for _, _, cinema, film, showing in oggi_entries
     ]
     in_theatre = oggi_cards
@@ -2114,6 +2198,48 @@ def render_page(
         }});
       }});
     }});
+  </script>
+  <script>
+  (function () {{
+    // Drop showtimes whose removal instant (start + runtime + grace,
+    // precomputed by the generator in each chip's data-remove-at) has
+    // passed on the visitor's Europe/Rome clock, then tidy up what
+    // they leave behind: day rows emptied by the removals, "Oggi in
+    // zona" cards emptied by the removals, and that section's counter.
+    // Runs once, on page load. Rows and cards that never had chips
+    // (unconfirmed listings) are left alone.
+    var parts = new Intl.DateTimeFormat("en-GB", {{ timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }}).formatToParts(new Date());
+    var v = {{}};
+    parts.forEach(function (p) {{ v[p.type] = p.value; }});
+    var hh = ("0" + (parseInt(v.hour, 10) % 24)).slice(-2);
+    var nowStr = v.year + "-" + v.month + "-" + v.day + "T" + hh + ":" + v.minute;
+    var touchedCards = [];
+    document.querySelectorAll(".show").forEach(function (row) {{
+      var removed = 0;
+      row.querySelectorAll(".time[data-remove-at]").forEach(function (chip) {{
+        if (chip.getAttribute("data-remove-at") < nowStr) {{
+          chip.remove();
+          removed += 1;
+        }}
+      }});
+      if (!removed) {{ return; }}
+      var card = row.closest("article.film");
+      if (card && touchedCards.indexOf(card) === -1) {{ touchedCards.push(card); }}
+      if (!row.querySelector(".time")) {{ row.remove(); }}
+    }});
+    var oggi = document.querySelector('section[data-section="oggi-in-zona"]');
+    if (oggi) {{
+      touchedCards.forEach(function (card) {{
+        if (oggi.contains(card) && !card.querySelector(".time")) {{
+          card.remove();
+        }}
+      }});
+      var counter = oggi.querySelector(".count");
+      if (counter) {{
+        counter.textContent = oggi.querySelectorAll("article.film").length;
+      }}
+    }}
+  }})();
   </script>
 </body>
 </html>
