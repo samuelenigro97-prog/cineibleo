@@ -1916,27 +1916,27 @@ def render_page(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#06121E">
+  <meta name="theme-color" content="#101114">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <title>{APP_NAME}</title>
   <style>
-    :root {{ color-scheme: dark; font-family: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif; background: #06121E; color: #ffffff; }}
+    :root {{ color-scheme: dark; font-family: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif; background: #101114; color: #ffffff; }}
     * {{ box-sizing: border-box; }}
-    body {{ margin: 0 auto; max-width: 960px; padding: 28px 16px 56px; min-height: 100vh; background-color: #06121E; background-image: radial-gradient(ellipse 65% 42% at 12% -6%, rgba(44, 183, 198, .14), transparent 62%), radial-gradient(ellipse 58% 40% at 88% -6%, rgba(0, 112, 150, .18), transparent 62%), radial-gradient(ellipse 85% 55% at 50% 112%, rgba(44, 68, 102, .35), transparent 66%), linear-gradient(180deg, #0a1a2c 0%, #06121E 46%, #040b13 100%); background-attachment: fixed; }}
+    body {{ margin: 0 auto; max-width: 960px; padding: 28px 16px 56px; min-height: 100vh; background-color: #101114; background-image: linear-gradient(180deg, #17181C 0%, #101114 42%, #0A0A0C 100%); background-attachment: fixed; }}
     header {{ padding: 8px 0 24px; }}
-    h1 {{ font-size: clamp(2rem, 8vw, 3.2rem); line-height: 1.05; margin: 0 0 10px; letter-spacing: -.01em; text-transform: uppercase; color: #2CB7C6; text-shadow: 0 0 28px rgba(44, 183, 198, .35); }}
-    header p, .updated {{ color: #B2E2F5; margin: 0; }}
+    h1 {{ font-size: clamp(2rem, 8vw, 3.2rem); line-height: 1.05; margin: 0 0 10px; letter-spacing: -.01em; text-transform: uppercase; color: #ffffff; }}
+    header p, .updated {{ color: rgba(255, 255, 255, .62); margin: 0; }}
     section {{ margin: 26px 0 34px; }}
     h2 {{ font-size: 1.35rem; margin: 0 0 14px; color: #ffffff; text-transform: uppercase; }}
     .section-toggle {{ background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; cursor: pointer; }}
-    .section-toggle:focus-visible {{ outline: 2px solid #2CB7C6; outline-offset: 3px; border-radius: 6px; }}
-    h2 .count {{ background: #2CB7C6; border-radius: 999px; padding: 2px 9px; font-size: .85rem; color: #06121E; font-weight: 700; }}
-    .chevron {{ color: #2CB7C6; font-size: 1.05rem; line-height: 1; margin-left: auto; transition: transform .2s ease; }}
+    .section-toggle:focus-visible {{ outline: 2px solid #ffffff; outline-offset: 3px; border-radius: 6px; }}
+    h2 .count {{ background: #F2F2F4; border-radius: 999px; padding: 2px 9px; font-size: .85rem; color: #101114; font-weight: 700; }}
+    .chevron {{ color: rgba(255, 255, 255, .6); font-size: 1.05rem; line-height: 1; margin-left: auto; transition: transform .2s ease; }}
     section.closed .chevron {{ transform: rotate(-90deg); }}
     section.closed .grid {{ display: none; }}
     .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; align-items: start; }}
-    .film {{ display: flex; flex-direction: column; gap: 10px; border: 1px solid rgba(44, 183, 198, .22); border-radius: 16px; background: linear-gradient(160deg, rgba(44, 68, 102, .5), rgba(6, 18, 30, .96)); padding: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }}
+    .film {{ display: flex; flex-direction: column; gap: 10px; border: 1px solid rgba(255, 255, 255, .09); border-radius: 16px; background: #1B1C20; padding: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }}
     .film.in-list {{ border-color: rgba(44, 183, 198, .85); box-shadow: 0 0 0 1px rgba(44, 183, 198, .5), 0 0 26px rgba(44, 183, 198, .2), 0 10px 30px rgba(0, 0, 0, .45); }}
     .film-main {{ display: flex; gap: 12px; }}
     .status-band, .mini-band {{ font-weight: 800; letter-spacing: .05em; text-transform: uppercase; border-radius: 8px; }}
@@ -1946,56 +1946,58 @@ def render_page(
     .status-list {{ background: #2CB7C6; color: #06121E; }}
     .status-detail {{ font-weight: 600; letter-spacing: 0; text-transform: none; opacity: .85; font-size: .82rem; }}
     .film.seen .poster {{ filter: saturate(.3) brightness(.55); }}
-    .legend {{ border: 1px solid rgba(44, 183, 198, .22); border-radius: 16px; background: rgba(6, 18, 30, .55); padding: 12px 14px; }}
+    .legend {{ border: 1px solid rgba(255, 255, 255, .12); border-radius: 16px; background: #17181C; padding: 12px 14px; }}
     .legend p {{ margin: 0 0 8px; display: flex; gap: 10px; align-items: center; color: rgba(255, 255, 255, .87); font-size: .9rem; line-height: 1.45; }}
     .legend p:last-child {{ margin-bottom: 0; }}
-    .legend-plus {{ display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(6, 18, 30, .85); color: #2CB7C6; border: 2px solid rgba(44, 183, 198, .8); font-size: 1.1rem; font-weight: 800; flex: none; }}
-    .poster {{ width: 110px; min-width: 110px; height: 165px; object-fit: cover; border-radius: 10px; background: #2C4466; }}
-    .poster-empty {{ display: flex; align-items: center; justify-content: center; font-size: 2.6rem; font-weight: 800; color: rgba(178, 226, 245, .55); background: radial-gradient(ellipse at 50% 30%, #2C4466, #06121E); }}
+    .legend-plus {{ display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(16, 17, 20, .9); color: #ffffff; border: 2px solid rgba(255, 255, 255, .65); font-size: 1.1rem; font-weight: 800; flex: none; }}
+    .poster {{ width: 110px; min-width: 110px; height: 165px; object-fit: cover; border-radius: 10px; background: #26272C; }}
+    .poster-empty {{ display: flex; align-items: center; justify-content: center; font-size: 2.6rem; font-weight: 800; color: rgba(255, 255, 255, .38); background: radial-gradient(ellipse at 50% 30%, #2A2B31, #17181C); }}
     .poster-wrap {{ position: relative; flex: none; align-self: flex-start; }}
     .film.compact .poster {{ width: 56px; min-width: 56px; height: 76px; font-size: 1.5rem; }}
     .poster-wrap .poster {{ display: block; }}
-    .poster-add {{ position: absolute; right: 6px; bottom: 6px; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; line-height: 1; box-shadow: 0 2px 8px rgba(0, 0, 0, .55); background: rgba(6, 18, 30, .85); color: #2CB7C6; border: 2px solid rgba(44, 183, 198, .8); font-size: 1.3rem; font-weight: 800; text-decoration: none; }}
-    .poster-add:hover {{ background: #2CB7C6; color: #06121E; text-decoration: none; }}
-    .btn-sofa-icon {{ background: rgba(44, 68, 102, .35); border: 1px solid rgba(44, 183, 198, .4); padding: 5px; border-radius: 12px; display: inline-flex; align-items: center; }}
+    .poster-add {{ position: absolute; right: 6px; bottom: 6px; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; line-height: 1; box-shadow: 0 2px 8px rgba(0, 0, 0, .55); background: rgba(16, 17, 20, .88); color: #ffffff; border: 2px solid rgba(255, 255, 255, .7); font-size: 1.3rem; font-weight: 800; text-decoration: none; }}
+    .poster-add:hover {{ background: #ffffff; color: #101114; text-decoration: none; }}
+    .btn-sofa-icon {{ background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .22); padding: 5px; border-radius: 12px; display: inline-flex; align-items: center; }}
     .btn-sofa-icon img {{ width: 22px; height: 22px; border-radius: 6px; display: block; }}
     .film-body {{ min-width: 0; }}
     .film h3 {{ font-size: 1.12rem; margin: 0 0 4px; line-height: 1.35; }}
-    .meta {{ color: rgba(178, 226, 245, .72); margin: 0 0 6px; font-size: .82rem; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }}
+    .meta {{ color: rgba(255, 255, 255, .55); margin: 0 0 6px; font-size: .82rem; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }}
     .badges {{ display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }}
-    .badge {{ background: #2C4466; color: #ffffff; border-radius: 999px; padding: 3px 10px; font-size: .8rem; }}
+    .badge {{ background: #2A2B31; color: #ffffff; border-radius: 999px; padding: 3px 10px; font-size: .8rem; }}
     .badge-list {{ background: #007096; color: #ffffff; }}
     .badge-now {{ background: #ff0000; color: #ffffff; font-weight: 800; }}
     .badge-unconfirmed {{ background: #B45309; color: #ffffff; font-weight: 700; }}
     .show {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; }}
     .show-day {{ font-weight: 600; color: #ffffff; min-width: 7.4rem; }}
     .show-times {{ display: inline-flex; flex-wrap: wrap; gap: 6px; }}
-    .time {{ background: #2C4466; color: #ffffff; font-weight: 800; font-size: 1.12rem; border-radius: 10px; padding: 5px 12px; letter-spacing: .01em; }}
+    .time {{ background: #2A2B31; color: #ffffff; font-weight: 800; font-size: 1.12rem; border-radius: 10px; padding: 5px 12px; letter-spacing: .01em; }}
     .time.past {{ opacity: .35; filter: grayscale(.5); }}
-    .time.next {{ background: #2CB7C6; box-shadow: 0 0 0 2px #B2E2F5, 0 0 16px rgba(44, 183, 198, .6); }}
+    .time.next {{ background: #F2F2F4; color: #101114; box-shadow: 0 0 0 2px rgba(255, 255, 255, .25), 0 0 14px rgba(255, 255, 255, .18); }}
     a.time, a.time:hover {{ text-decoration: none; }}
-    .release {{ color: #2CB7C6; font-weight: 700; margin: 0 0 6px; font-size: 1rem; }}
+    article.film[data-cinema] .time {{ background: color-mix(in srgb, var(--cinema-accent, #888888) 20%, #232428); border: 1px solid color-mix(in srgb, var(--cinema-accent, #888888) 40%, transparent); }}
+    article.film[data-cinema] .time.next {{ background: var(--cinema-accent, #F2F2F4); color: #101114; border-color: transparent; box-shadow: 0 0 14px color-mix(in srgb, var(--cinema-accent, #888888) 55%, transparent); }}
+    .release {{ color: #EDEDEF; font-weight: 700; margin: 0 0 6px; font-size: 1rem; }}
     .plot {{ color: rgba(255, 255, 255, .87); margin: 0 0 8px; font-size: .94rem; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }}
     .actions {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }}
     .btn {{ display: inline-block; border-radius: 999px; padding: 8px 14px; font-size: .9rem; font-weight: 700; text-decoration: none; }}
     .btn-trailer {{ background: #dc2626; color: #fff; }}
     .btn-nuvio {{ background: #7c3aed; color: #fff; }}
-    .btn-web, .btn-sofa {{ background: transparent; color: #2CB7C6; border: 1px solid rgba(44, 183, 198, .55); }}
-    a {{ color: #2CB7C6; text-decoration: none; }} a:hover {{ text-decoration: underline; }}
+    .btn-web, .btn-sofa {{ background: transparent; color: #ffffff; border: 1px solid rgba(255, 255, 255, .4); }}
+    a {{ color: #F5F5F7; text-decoration: none; }} a:hover {{ text-decoration: underline; }}
     .btn:hover {{ text-decoration: none; filter: brightness(1.12); }}
-    .empty {{ color: rgba(178, 226, 245, .72); margin: 0; }}
-    footer {{ border-top: 1px solid rgba(44, 183, 198, .25); padding-top: 16px; color: rgba(178, 226, 245, .6); font-size: .82rem; }}
+    .empty {{ color: rgba(255, 255, 255, .55); margin: 0; }}
+    footer {{ border-top: 1px solid rgba(255, 255, 255, .12); padding-top: 16px; color: rgba(255, 255, 255, .45); font-size: .82rem; }}
     .cinema-filters {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }}
     .cinema-filter-btn {{ display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.05); color: #e2e8f0; font-family: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; transition: all .15s ease; }}
     .cinema-filter-btn:hover {{ background: rgba(255,255,255,.12); }}
-    .cinema-filter-btn.active {{ background: var(--btn-accent, #2CB7C6); color: #06121E; border-color: transparent; }}
-    .cinema-pill {{ display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: .74rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; background: color-mix(in srgb, var(--cinema-primary, #1e293b) 75%, #000); color: var(--cinema-accent, #e2e8f0); border: 1px solid color-mix(in srgb, var(--cinema-accent, #94a3b8) 45%, transparent); margin-bottom: 6px; width: fit-content; }}
-    .cinema-dot {{ width: 8px; height: 8px; border-radius: 50%; background: var(--cinema-accent, #2CB7C6); display: inline-block; flex-shrink: 0; }}
-    article.film[data-cinema] {{ border-left: 3px solid var(--cinema-accent, rgba(44,183,198,.4)); }}
-    .cinema-section {{ margin-top: 26px; border: 1px solid rgba(255,255,255,.1); border-radius: 14px; background: rgba(255,255,255,.02); overflow: hidden; }}
-    .cinema-summary {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; cursor: pointer; list-style: none; background: color-mix(in srgb, var(--cinema-primary, #0f172a) 55%, #0B0D12); border-bottom: 1px solid rgba(255,255,255,.08); user-select: none; }}
+    .cinema-filter-btn.active {{ background: var(--btn-accent, #F2F2F4); color: #101114; border-color: transparent; }}
+    .cinema-pill {{ display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: .74rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; background: color-mix(in srgb, var(--cinema-primary, #1e293b) 72%, #000); color: var(--cinema-accent, #e2e8f0); border: 1px solid color-mix(in srgb, var(--cinema-accent, #94a3b8) 65%, transparent); margin-bottom: 6px; width: fit-content; }}
+    .cinema-dot {{ width: 8px; height: 8px; border-radius: 50%; background: var(--cinema-accent, #F2F2F4); display: inline-block; flex-shrink: 0; }}
+    article.film[data-cinema] {{ border-color: color-mix(in srgb, var(--cinema-accent, #888888) 35%, transparent); border-left: 4px solid var(--cinema-accent, rgba(255,255,255,.35)); box-shadow: inset 0 3px 0 color-mix(in srgb, var(--cinema-accent, #888888) 55%, transparent), 0 10px 30px rgba(0, 0, 0, .45); }}
+    .cinema-section {{ margin-top: 26px; border: 1px solid color-mix(in srgb, var(--cinema-accent, #888888) 32%, rgba(255,255,255,.05)); border-radius: 14px; background: #141518; overflow: hidden; }}
+    .cinema-summary {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; cursor: pointer; list-style: none; background: color-mix(in srgb, var(--cinema-primary, #1a1a1a) 62%, #101114); border-bottom: 2px solid var(--cinema-accent, rgba(255,255,255,.2)); user-select: none; }}
     .cinema-summary::-webkit-details-marker {{ display: none; }}
-    .cinema-summary-title {{ display: inline-flex; align-items: center; gap: 9px; font-weight: 700; font-size: 1.08rem; text-transform: uppercase; letter-spacing: .04em; color: #f8fafc; }}
+    .cinema-summary-title {{ display: inline-flex; align-items: center; gap: 9px; font-weight: 700; font-size: 1.08rem; text-transform: uppercase; letter-spacing: .04em; color: var(--cinema-accent, #f8fafc); }}
     .cinema-city {{ font-weight: 500; color: rgba(248,250,252,.65); font-size: .92rem; }}
     .cinema-summary-count {{ font-size: .82rem; color: rgba(248,250,252,.7); font-weight: 600; }}
     .cinema-body {{ padding: 16px; }}
