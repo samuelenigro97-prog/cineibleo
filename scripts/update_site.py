@@ -303,6 +303,9 @@ def load_tmdb_details(films: list[dict], cache: dict[str, dict], api_key: str) -
             film.update(cached)
             continue
 
+        if not api_key:
+            film.update({"title_it": film["sofa_title"]})
+            continue
         details = fetch_tmdb_details(film["id"], film["sofa_title"], api_key)
         cache[film["id"]] = details
         film.update(details)
@@ -1435,7 +1438,7 @@ def render_page(
 <body>
   <header>
     <h1>{APP_NAME}</h1>
-    <p>{APP_SUBTITLE}</p>
+    <p>I cinema della provincia di Ragusa</p>
     <div class="cinema-filters" role="group" aria-label="Filtra per sala">
       <button type="button" class="cinema-filter-btn active" data-filter="all">Tutte le sale</button>
       {"".join(f'<button type="button" class="cinema-filter-btn" data-filter="{html.escape(c["id"], quote=True)}" style="--btn-accent:{html.escape(c["colore_secondario"], quote=True)}"><span class="cinema-dot" style="background:{html.escape(c["colore_secondario"], quote=True)}"></span>{html.escape(c["nome"])} · {html.escape(c["citta"])}</button>' for c, _ in cinema_programmes)}
@@ -1565,11 +1568,6 @@ def write_summary(
 
 def run() -> None:
     api_key = os.environ.get("TMDB_API_KEY", "").strip()
-    if not api_key:
-        raise UpdateError(
-            "Secret TMDB_API_KEY mancante. Aggiungilo in Settings > Secrets and variables "
-            "> Actions, poi avvia workflow_dispatch."
-        )
 
     today = datetime.now(ROME).date()
     cache_path = ROOT / "data" / "tmdb_cache.json"
