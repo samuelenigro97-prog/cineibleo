@@ -843,6 +843,561 @@ def fetch_giardino_programme(url: str, today: date) -> tuple[str, dict[str, dict
     return "Cine Teatro Giardino", by_title
 
 
+WEEKDAY_NAMES_IT = [
+    "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica",
+]
+
+# The Aurora (Modica) and Italia (Scicli) Telegram channels are run by
+# the same operator (Novecento srl) and cross-post each other's special
+# events: a post that names only the sister venue is not part of this
+# cinema's programme. Keyed by channel handle: (sister markers, own
+# markers), matched against the folded post text.
+TELEGRAM_VENUE_FILTERS = {
+    "NuovoCineteatroAurora": (
+        ("scicli", "cineteatro italia"),
+        ("modica", "cineteatro aurora"),
+    ),
+    "NuovoCineteatroItalia": (
+        ("modica", "cineteatro aurora"),
+        ("scicli", "cineteatro italia"),
+    ),
+}
+
+# Telegram's channel preview (t.me/s/<handle>) only serves the message
+# list to a browser-like user agent; a plain bot UA gets a "contact"
+# page with no messages at all.
+TELEGRAM_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
+)
+
+
+def fetch_telegram_messages(url: str) -> list[tuple[date, str]]:
+    """(post date, plain text) pairs from a public Telegram channel preview."""
+    req = Request(
+        url,
+        headers={
+            "User-Agent": TELEGRAM_USER_AGENT,
+            "Accept-Language": "it-IT,it;q=0.9",
+        },
+    )
+    try:
+        with urlopen(req, timeout=30) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+    except (HTTPError, URLError, TimeoutError) as exc:
+        raise UpdateError(f"Errore nel recupero di {url}: {exc}") from exc
+    messages: list[tuple[date, str]] = []
+    for chunk in re.split(r'class="tgme_widget_message ', raw)[1:]:
+        text_m = re.search(
+            r'tgme_widget_message_text[^>]*>(.*?)</div>', chunk, re.S
+        )
+        dt_m = re.search(r'datetime="(\d{4})-(\d{2})-(\d{2})T', chunk)
+        if not text_m or not dt_m:
+            continue
+        text = html.unescape(re.sub(r"<[^>]+>", " ", text_m.group(1)))
+        text = re.sub(r"\s+", " ", text).strip()
+        if not text:
+            continue
+        post_date = date(int(dt_m.group(1)), int(dt_m.group(2)), int(dt_m.group(3)))
+        messages.append((post_date, text))
+    messages.sort(key=lambda item: item[0])
+    return messages
+
+
+_TG_WEEKDAY = (
+    r"(?:luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica)"
+)
+_TG_MONTH = (
+    r"(gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|"
+    r"settembre|ottobre|novembre|dicembre)"
+)
+_TG_DATE = (
+    r"(?:" + _TG_WEEKDAY + r"\s+)?(\d{1,2})(?:\s+(?:di\s+)?" + _TG_MONTH + r")?"
+)
+_TG_RANGE_RE = re.compile(
+    r"(?:dal(?:l['’])?|da)\s+" + _TG_DATE + r"\s+(?:al|alla|a)\s+" + _TG_DATE,
+    re.IGNORECASE,
+)
+_TG_FINO_RE = re.compile(
+    r"fino\s+a(?:l|lla)?\s+" + _TG_DATE, re.IGNORECASE
+)
+_TG_START_ONLY_RE = re.compile(
+    r"(?:dal(?:l['’])?|da)\s+" + _TG_DATE + r"(?!\s+(?:al|alla|a)\s)", re.IGNORECASE
+)
+_TG_ALLE_RE = re.compile(r"\s+(?:solo\s+)?alle\s+", re.IGNORECASE)
+_TG_CAPS_TITLE_RE = re.compile(r"([A-ZÀ-Þ][A-ZÀ-Þ0-9'’\-.,: ]{2,})$")
+_TG_SOLO_DATE_RE = re.compile(
+    r"(?:" + _TG_WEEKDAY + r"\s+)?(\d{1,2})(?:\s+(?:di\s+)?" + _TG_MONTH
+    + r")?\s+solo\s+alle\s+",
+    re.IGNORECASE,
+)
+_TG_ANCHE_RE = re.compile(
+    r"(?:sabato\s+e\s+domenica|sabato\s+(\d{1,2})\s+e\s+domenica\s+(\d{1,2})"
+    r"(?:\s+(?:di\s+)?" + _TG_MONTH + r")?)\s+anche\s+alle\s+",
+    re.IGNORECASE,
+)
+_TG_ESCLUSO_RE = re.compile(
+    r"(\d{1,2})(?:\s+(?:di\s+)?" + _TG_MONTH + r")?\s+escluso", re.IGNORECASE
+)
+_TG_APERTI_RE = re.compile(
+    r"luned[iì]\s+(\d{1,2})\s+(?:di\s+)?" + _TG_MONTH + r"\s+aperti\b",
+    re.IGNORECASE,
+)
+_TG_QUOTED_TITLE_RE = re.compile(r'["“«]([^"”»]{3,80})["”»]')
+
+_TG_TITLE_STOPS = {
+    "rimane in programmazione",
+    "in programmazione",
+    "programmazione",
+    "rimane",
+    "solo",
+    "alle",
+}
+
+
+def _tg_resolve(day_num: int, month_name: str | None, ref: date) -> date | None:
+    """Closest plausible date for a day/month mention near the post date."""
+    month = MONTHS_IT.get(fold(month_name)) if month_name else ref.month
+    if not month:
+        return None
+    candidates = []
+    for year in (ref.year - 1, ref.year, ref.year + 1):
+        try:
+            candidates.append(date(year, month, day_num))
+        except ValueError:
+            continue
+    if not candidates:
+        return None
+    return min(candidates, key=lambda cand: abs((cand - ref).days))
+
+
+def _tg_fragment(text: str) -> str:
+    """Text up to the first emoji/pictograph (posts separate data with them)."""
+    out = []
+    for ch in text:
+        if ord(ch) >= 0x2100:
+            break
+        out.append(ch)
+    return "".join(out)
+
+
+def _tg_times(fragment: str) -> list[str]:
+    """Showtimes from the fragment after "alle": HH:MM, HH.MM or bare hours."""
+    fragment = _tg_fragment(fragment)
+    times = [f"{h.zfill(2)}:{m}" for h, m in TIME_RE.findall(fragment)]
+    if times:
+        return sorted(set(times))
+    bare = []
+    for token in re.split(r",|\s+e\s+", fragment):
+        token = token.strip(" .")
+        if token.isdigit() and 0 < int(token) <= 24:
+            bare.append(f"{int(token):02d}:00")
+    return sorted(set(bare))
+
+
+def _tg_clean_title(raw: str) -> str | None:
+    title = re.sub(r"[\U00010000-\U0010ffff\u2100-\u2bff\ufe0f]", " ", raw)
+    title = re.sub(r"https?://\S+", " ", title)
+    title = re.sub(r"\s+", " ", title).strip(" \t-–—·.,;:!¡¿?\"'“”«»()[]")
+    title = re.sub(r"(['’])\s+", r"\1", title)
+    folded = fold(title)
+    if len(folded) < 3 or not re.search(r"[a-zà-þ]", folded):
+        return None
+    # A "title" that carries a showtime or starts with a number is a
+    # misparsed times fragment, not a film ("17:00, 19:00 e 21:00 ...").
+    if TIME_RE.search(title) or folded[0].isdigit():
+        return None
+    if folded in _TG_TITLE_STOPS or " alle " in f" {folded} ":
+        return None
+    if folded.split(" ", 1)[0] in WEEKDAY_INDEX_FOLDED:
+        return None
+    return title
+
+
+WEEKDAY_INDEX_FOLDED = {fold(name) for name in WEEKDAY_NAMES_IT}
+
+
+def _tg_title_before(text: str, start: int) -> str | None:
+    """ALL-CAPS title immediately before a date expression, if any.
+
+    The channels write clauses both ways ("Dal 3 al 9 dicembre TITOLO
+    alle..." and "TITOLO dal 19 al 25 novembre SOLO alle..."), so a
+    range with no title after it borrows the caps span right before it.
+    """
+    window = text[max(0, start - 90):start]
+    cut = max(
+        window.rfind("."),
+        window.rfind("!"),
+        max((i for i, ch in enumerate(window) if ord(ch) >= 0x2100), default=-1),
+    )
+    tail = window[cut + 1:].strip()
+    match = _TG_CAPS_TITLE_RE.search(tail)
+    if not match:
+        return None
+    return _tg_clean_title(match.group(1))
+
+
+def _tg_title_after(text: str, pos: int) -> tuple[str | None, list[str], int]:
+    """Title + times from a "... TITOLO alle HH:MM ..." clause at pos."""
+    alle = _TG_ALLE_RE.search(text, pos)
+    if not alle or alle.start() - pos > 110:
+        return None, [], pos
+    raw_title = text[pos:alle.start()]
+    raw_title = re.sub(
+        r"(?i)\b(rimane\s+in\s+programmazione|in\s+programmazione|rimane)\b",
+        " ",
+        raw_title,
+    )
+    title = _tg_clean_title(raw_title)
+    if title is None:
+        return None, [], pos
+    times = _tg_times(text[alle.end():alle.end() + 70])
+    return title, times, alle.end()
+
+
+def fetch_telegram_programme(
+    cinema: dict, today: date
+) -> tuple[str, dict[str, dict]]:
+    """Programme from the cinema's official Telegram channel.
+
+    The channel announces runs in free text ("Dal 3 al 9 dicembre
+    TITOLO alle 17:00, 19:00 e 21:00", "Fino al 16 dicembre rimane in
+    programmazione TITOLO alle...", plus per-day exceptions). Posts are
+    applied in chronological order, so later announcements override
+    earlier ones for the same film and day. Both channels close on
+    Mondays unless a post announces an opening ("LUNEDÌ 7 DICEMBRE
+    APERTI"): a post that says "lunedì chiuso" drops the Mondays of
+    its own runs.
+    """
+    url = cinema["url_fonte"]
+    handle = url.rstrip("/").rsplit("/", 1)[-1]
+    messages = fetch_telegram_messages(url)
+    venue_filter = TELEGRAM_VENUE_FILTERS.get(handle)
+
+    # fold(title) -> {"title": str, "days": {date: [times]}}
+    schedule: dict[str, dict] = {}
+    closed_dates: set[date] = set()
+
+    def apply(title: str, start: date, end: date, times: list[str],
+              skip_mondays: bool) -> None:
+        entry = schedule.setdefault(
+            fold(title), {"title": title, "days": {}}
+        )
+        current = start
+        while current <= end:
+            if not (skip_mondays and current.weekday() == 0):
+                entry["days"][current] = list(times)
+            current += timedelta(days=1)
+
+    for post_date, text in messages:
+        if venue_filter:
+            sister, own = venue_filter
+            folded_text = fold(text)
+            if any(marker in folded_text for marker in sister) and not any(
+                marker in folded_text for marker in own
+            ):
+                continue
+        folded = fold(text)
+        if "resterà chiuso" in text or "resta chiuso" in text or (
+            "chiuso" in folded and "problemi tecnici" in folded
+        ):
+            closed_dates.add(post_date)
+        skip_mondays = "lunedi chiuso" in folded
+        films_in_message: list[str] = []
+
+        def note(title: str | None) -> None:
+            if title and fold(title) not in films_in_message:
+                films_in_message.append(fold(title))
+
+        # Range clauses: "Dal D1 al D2 TITOLO alle..." / "TITOLO dal...".
+        consumed_until = -1
+        for match in _TG_RANGE_RE.finditer(text):
+            if match.start() < consumed_until:
+                continue
+            d1, mon1, d2, mon2 = (
+                int(match.group(1)),
+                match.group(2),
+                int(match.group(3)),
+                match.group(4),
+            )
+            start = _tg_resolve(d1, mon1 or mon2, post_date)
+            end = _tg_resolve(d2, mon2 or mon1, post_date)
+            if not start or not end:
+                continue
+            if end < start:
+                end = _tg_resolve(d2, mon2 or mon1, start + timedelta(days=30)) or end
+            title = _tg_title_before(text, match.start())
+            times: list[str] = []
+            if title is None:
+                title, times, _ = _tg_title_after(text, match.end())
+            else:
+                alle = _TG_ALLE_RE.search(text, match.end())
+                if alle and alle.start() - match.end() <= 110:
+                    times = _tg_times(text[alle.end():alle.end() + 70])
+            if title is None:
+                continue
+            note(title)
+            if times:
+                apply(title, start, end, times, skip_mondays)
+                consumed_until = match.end()
+
+        # "Fino al D ..." extensions: the run ends on D, starts with the post.
+        for match in _TG_FINO_RE.finditer(text):
+            end = _tg_resolve(int(match.group(1)), match.group(2), post_date)
+            if not end:
+                continue
+            title = _tg_title_before(text, match.start())
+            times = []
+            endpos = match.end()
+            if title is None:
+                title, times, endpos = _tg_title_after(text, match.end())
+            else:
+                alle = _TG_ALLE_RE.search(text, match.end())
+                if alle and alle.start() - match.end() <= 110:
+                    times = _tg_times(text[alle.end():alle.end() + 70])
+                    endpos = alle.end()
+            if title is None or not times:
+                continue
+            note(title)
+            apply(title, post_date, end, times, skip_mondays)
+            # A "Fino al" post can carry a second film with the same end
+            # date ("... TITOLO A alle 19:00 🎶 TITOLO B alle 21:00").
+            extra_title, extra_times, _ = _tg_title_after(text, endpos)
+            if extra_title and extra_times and fold(extra_title) != fold(title):
+                note(extra_title)
+                apply(extra_title, post_date, end, extra_times, skip_mondays)
+
+        # Start-only clauses: "Da giovedì D TITOLO alle..." runs a week.
+        for match in _TG_START_ONLY_RE.finditer(text):
+            start = _tg_resolve(int(match.group(1)), match.group(2), post_date)
+            if not start:
+                continue
+            title, times, _ = _tg_title_after(text, match.end())
+            if title is None or not times:
+                continue
+            if any(
+                abs((known - start).days) <= 6
+                for known in schedule.get(fold(title), {}).get("days", {})
+            ):
+                continue  # already covered by a range/fino clause
+            note(title)
+            apply(title, start, start + timedelta(days=6), times, skip_mondays)
+
+        # Monday openings: "LUNEDÌ 7 DICEMBRE APERTI ... TITOLO alle ...".
+        for match in _TG_APERTI_RE.finditer(text):
+            day = _tg_resolve(int(match.group(1)), match.group(2), post_date)
+            if not day:
+                continue
+            tail = text[match.end():match.end() + 160]
+            alle = _TG_ALLE_RE.search(tail)
+            if not alle:
+                continue
+            raw_title = re.sub(r"(?i)\bsolo\s*$", "", tail[:alle.start()].strip())
+            title = _tg_clean_title(raw_title)
+            times = _tg_times(tail[alle.end():alle.end() + 70])
+            if title and times:
+                note(title)
+                entry = schedule.setdefault(
+                    fold(title), {"title": title, "days": {}}
+                )
+                entry["days"][day] = list(times)
+
+        # Per-day overrides inside the same post: "MERCOLEDÌ 16 SOLO
+        # alle...", "... anche alle..." additions, "MARTEDÌ 17 ESCLUSO".
+        if films_in_message:
+            target = schedule.get(films_in_message[-1])
+            if target:
+                for match in _TG_SOLO_DATE_RE.finditer(text):
+                    day = _tg_resolve(
+                        int(match.group(1)), match.group(2), post_date
+                    )
+                    if day and day in target["days"]:
+                        times = _tg_times(text[match.end():match.end() + 70])
+                        if times:
+                            target["days"][day] = times
+                for match in _TG_ANCHE_RE.finditer(text):
+                    times = _tg_times(text[match.end():match.end() + 70])
+                    if not times:
+                        continue
+                    if match.group(1) and match.group(2):
+                        for group_day in (match.group(1), match.group(2)):
+                            day = _tg_resolve(
+                                int(group_day), match.group(3), post_date
+                            )
+                            if day and day in target["days"]:
+                                target["days"][day] = sorted(
+                                    set(target["days"][day]) | set(times)
+                                )
+                    else:
+                        for day in list(target["days"]):
+                            if day.weekday() in (5, 6):
+                                target["days"][day] = sorted(
+                                    set(target["days"][day]) | set(times)
+                                )
+                for match in _TG_ESCLUSO_RE.finditer(text):
+                    day = _tg_resolve(
+                        int(match.group(1)), match.group(2), post_date
+                    )
+                    if day:
+                        target["days"].pop(day, None)
+
+        # One-off events with a quoted title (guest nights): "Mercoledì
+        # 16 dicembre alle 21:00 ... presentare "TITOLO"".
+        if not films_in_message:
+            quoted = _TG_QUOTED_TITLE_RE.search(text)
+            date_m = re.search(_TG_DATE, text, re.IGNORECASE)
+            # No emoji-cut fragment here: the post may open with an
+            # emoji, which would truncate the text before the time.
+            times = sorted(
+                {f"{h.zfill(2)}:{m}" for h, m in TIME_RE.findall(text)}
+            )
+            if quoted and date_m and times:
+                day = _tg_resolve(
+                    int(date_m.group(1)), date_m.group(2), post_date
+                )
+                title = _tg_clean_title(quoted.group(1))
+                if day and title:
+                    entry = schedule.setdefault(
+                        fold(title), {"title": title, "days": {}}
+                    )
+                    entry["days"][day] = list(times)
+
+    by_title: dict[str, dict] = {}
+    for key, film in schedule.items():
+        # A run that has already started is "in sala" even when the
+        # cinema is closed today (e.g. Monday) and only future days
+        # remain: coming_soon is about the run, not about today.
+        started = any(day <= today for day in film["days"])
+        days = {
+            day: times
+            for day, times in film["days"].items()
+            if day >= today and day not in closed_dates and times
+        }
+        if not days:
+            continue
+        screenings = [
+            {
+                "day": WEEKDAY_NAMES_IT[day.weekday()],
+                "date": day.isoformat(),
+                "times": sorted(days[day]),
+            }
+            for day in sorted(days)
+        ]
+        by_title[key] = {
+            "title": film["title"],
+            "screenings": screenings,
+            "coming_soon": not started,
+        }
+    return cinema["nome"], by_title
+
+
+_AAC_SKIP_PREFIXES = (
+    "regia di ",
+    "titolo originale ",
+    "genere ",
+    "nazionalita ",
+    "anno ",
+    "distributore ",
+    "con ",
+    "durata ",
+    "guarda il trailer",
+    "trova il cinema",
+    "vai alla scheda",
+    "orari ",
+)
+
+
+def fetch_appuntamento_programme(
+    url: str, today: date, label: str
+) -> tuple[str, dict[str, dict]]:
+    """Today's programme from a cinema page on appuntamentoalcinema.it.
+
+    ANICA's site (the same source the Madison fetcher already uses as
+    a fallback) lists the day's films with an "Orari:" line each; it
+    publishes no multi-day schedule, so every screening is dated
+    today. A film listed without an "Orari:" line is kept with the
+    "orari da confermare" flag instead of being dropped.
+    """
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        page = browser.new_page(locale="it-IT", user_agent=USER_AGENT)
+        try:
+            page.goto(url, wait_until="domcontentloaded", timeout=60000)
+            page.wait_for_timeout(4000)
+            page.locator("body").wait_for(timeout=15000)
+            text = page.evaluate("() => document.body.innerText")
+        except (PlaywrightTimeoutError, PlaywrightError) as exc:
+            raise UpdateError(
+                f"Errore caricando la programmazione da {url}: {exc}"
+            ) from exc
+        finally:
+            browser.close()
+
+    lines = [line.strip() for line in text.splitlines()]
+    lines = [line for line in lines if line]
+    start = None
+    for index, line in enumerate(lines):
+        if fold(line) == "in programmazione":
+            start = index + 1
+    if start is None:
+        return label, {}
+    region: list[str] = []
+    for line in lines[start:]:
+        if fold(line).startswith("appuntamento al cinema") or fold(
+            line
+        ).startswith("privacy policy"):
+            break
+        region.append(line)
+
+    def is_title(index: int) -> bool:
+        line = region[index]
+        if len(line) < 2 or fold(line).startswith(_AAC_SKIP_PREFIXES):
+            return False
+        for nxt in region[index + 1:index + 4]:
+            head = fold(nxt)
+            if head.startswith("orari") or head.startswith(
+                ("regia di", "titolo originale")
+            ):
+                return True
+        return False
+
+    by_title: dict[str, dict] = {}
+    index = 0
+    while index < len(region):
+        if not is_title(index):
+            index += 1
+            continue
+        title = region[index]
+        times: list[str] = []
+        lookahead = index + 1
+        while lookahead < len(region) and lookahead <= index + 3:
+            if fold(region[lookahead]).startswith("orari"):
+                times = [
+                    f"{h.zfill(2)}:{m}"
+                    for h, m in TIME_RE.findall(region[lookahead])
+                ]
+                break
+            if is_title(lookahead):
+                break
+            lookahead += 1
+        entry: dict = {
+            "title": title,
+            "screenings": [
+                {
+                    "day": WEEKDAY_NAMES_IT[today.weekday()],
+                    "date": today.isoformat(),
+                    "times": sorted(set(times)),
+                }
+            ],
+            "coming_soon": False,
+        }
+        if not times:
+            entry["orari_da_confermare"] = True
+        by_title[fold(title)] = entry
+        index = lookahead if lookahead > index else index + 1
+    return label, by_title
+
+
 # Folded titles that are the cinema site's own page header, not films:
 # the Madison page heading leaks into the scraped cards and would
 # otherwise be listed as a movie with the day's showtimes.
@@ -1220,6 +1775,15 @@ def render_page(
     now_hhmm = datetime.now(ROME).strftime("%H:%M")
     today_iso = today.isoformat()
 
+    def card_detail(showing: dict) -> str:
+        detail = render_screenings(showing["screenings"], today)
+        if showing.get("orari_da_confermare"):
+            detail = (
+                '<div class="badges"><span class="badge badge-unconfirmed">'
+                "Orari da confermare</span></div>"
+            ) + detail
+        return detail
+
     oggi_entries: list[tuple[str, str, dict, dict, dict]] = []
     cinema_sections_html: list[str] = []
 
@@ -1241,6 +1805,12 @@ def render_page(
             )
             if todays_times:
                 oggi_entries.append((todays_times[0], fold(film["title_it"]), cinema, film, showing))
+            elif showing.get("orari_da_confermare") and any(
+                s.get("date") == today_iso for s in resolved
+            ):
+                # Listed for today but with unconfirmed times: keep it in
+                # "Oggi in zona", sorted after the timed screenings.
+                oggi_entries.append(("23:59", fold(film["title_it"]), cinema, film, showing))
 
             if showing.get("coming_soon"):
                 pross_entries.append((film, showing, in_list))
@@ -1263,11 +1833,11 @@ def render_page(
         pross_entries.sort(key=lambda e: (0 if e[2] else 1, fold(e[0]["title_it"])))
 
         in_sala_cards = [
-            film_card(f, render_screenings(s["screenings"], today), in_sala=True, cinema=cinema)
+            film_card(f, card_detail(s), in_sala=True, cinema=cinema)
             for f, s, _ in in_sala_entries
         ]
         pross_cards = [
-            film_card(f, render_screenings(s["screenings"], today), in_sala=False, cinema=cinema)
+            film_card(f, card_detail(s), in_sala=False, cinema=cinema)
             for f, s, _ in pross_entries
         ]
 
@@ -1303,7 +1873,7 @@ def render_page(
 
     oggi_entries.sort(key=lambda x: (x[0], x[1]))
     oggi_cards = [
-        film_card(film, render_screenings(showing["screenings"], today), in_sala=True, cinema=cinema)
+        film_card(film, card_detail(showing), in_sala=True, cinema=cinema)
         for _, _, cinema, film, showing in oggi_entries
     ]
     in_theatre = oggi_cards
@@ -1396,6 +1966,7 @@ def render_page(
     .badge {{ background: #2C4466; color: #ffffff; border-radius: 999px; padding: 3px 10px; font-size: .8rem; }}
     .badge-list {{ background: #007096; color: #ffffff; }}
     .badge-now {{ background: #ff0000; color: #ffffff; font-weight: 800; }}
+    .badge-unconfirmed {{ background: #B45309; color: #ffffff; font-weight: 700; }}
     .show {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; }}
     .show-day {{ font-weight: 600; color: #ffffff; min-width: 7.4rem; }}
     .show-times {{ display: inline-flex; flex-wrap: wrap; gap: 6px; }}
@@ -1586,6 +2157,22 @@ def run() -> None:
             c_prog = merge_programme(cards)
         elif tipo == "cinegiardino":
             s_title, c_prog = fetch_giardino_programme(cinema["url_fonte"], today)
+        elif tipo == "telegram":
+            # Weak source (free-text channel posts): a fetch failure
+            # must not take the whole page down — the cinema renders
+            # with an empty programme instead.
+            try:
+                s_title, c_prog = fetch_telegram_programme(cinema, today)
+            except UpdateError:
+                s_title, c_prog = cinema["nome"], {}
+        elif tipo == "appuntamento":
+            # Weak source (today-only listing): same fail-soft rule.
+            try:
+                s_title, c_prog = fetch_appuntamento_programme(
+                    cinema["url_fonte"], today, cinema["nome"]
+                )
+            except UpdateError:
+                s_title, c_prog = cinema["nome"], {}
         else:
             continue
         source_titles.append(s_title)
