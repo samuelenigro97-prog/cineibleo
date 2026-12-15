@@ -2915,7 +2915,7 @@ def render_page(
     .poster-wrap .poster {{ display: block; }}
     .poster-add {{ position: absolute; right: 6px; bottom: 6px; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; line-height: 1; box-shadow: 0 2px 8px rgba(0, 0, 0, .55); background: rgba(16, 17, 20, .88); color: #ffffff; border: 2px solid rgba(255, 255, 255, .7); font-size: 1.3rem; font-weight: 800; text-decoration: none; }}
     .poster-add:hover {{ background: #ffffff; color: #101114; text-decoration: none; }}
-    .btn-sofa-icon {{ background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .22); padding: 5px; border-radius: 12px; display: inline-flex; align-items: center; }}
+    .btn-sofa-icon {{ background: rgba(255, 255, 255, .06); border: 1px solid #FFC400; padding: 5px; border-radius: 12px; display: inline-flex; align-items: center; }}
     .btn-sofa-icon img {{ width: 22px; height: 22px; border-radius: 6px; display: block; }}
     .film-body {{ min-width: 0; }}
     .film h3 {{ font-size: 1.12rem; margin: 0 0 4px; line-height: 1.35; }}
