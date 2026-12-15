@@ -2077,7 +2077,7 @@ def render_page(
     .cinema-filter-btn.active {{ background: var(--btn-accent, #F2F2F4); color: #101114; border-color: transparent; }}
     .cinema-pill {{ display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: .74rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; background: color-mix(in srgb, var(--cinema-primary, #1e293b) 72%, #000); color: var(--cinema-accent, #e2e8f0); border: 1px solid color-mix(in srgb, var(--cinema-accent, #94a3b8) 65%, transparent); margin-bottom: 6px; width: fit-content; }}
     .cinema-dot {{ width: 8px; height: 8px; border-radius: 50%; background: var(--cinema-accent, #F2F2F4); display: inline-block; flex-shrink: 0; }}
-    article.film[data-cinema] {{ border-color: color-mix(in srgb, var(--cinema-accent, #888888) 35%, transparent); border-left: 4px solid var(--cinema-accent, rgba(255,255,255,.35)); box-shadow: inset 0 3px 0 color-mix(in srgb, var(--cinema-accent, #888888) 55%, transparent), 0 10px 30px rgba(0, 0, 0, .45); }}
+    article.film[data-cinema] {{ border-color: var(--cinema-accent, rgba(255,255,255,.35)); border-left: 4px solid var(--cinema-accent, rgba(255,255,255,.35)); box-shadow: inset 0 3px 0 color-mix(in srgb, var(--cinema-accent, #888888) 55%, transparent), 0 10px 30px rgba(0, 0, 0, .45); }}
     .cinema-section {{ margin-top: 26px; border: 1px solid color-mix(in srgb, var(--cinema-accent, #888888) 32%, rgba(255,255,255,.05)); border-radius: 14px; background: #141518; overflow: hidden; }}
     .cinema-summary {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; cursor: pointer; list-style: none; background: color-mix(in srgb, var(--cinema-primary, #1a1a1a) 62%, #101114); border-bottom: 2px solid var(--cinema-accent, rgba(255,255,255,.2)); user-select: none; }}
     .cinema-summary::-webkit-details-marker {{ display: none; }}
@@ -2182,20 +2182,33 @@ def render_page(
       }});
     }});
   }})();
+    var selectedCinemas = new Set();
+    function applyCinemaFilter() {{
+      var showAll = selectedCinemas.size === 0;
+      document.querySelectorAll(".cinema-filter-btn").forEach(function (b) {{
+        var f = b.getAttribute("data-filter");
+        b.classList.toggle("active", f === "all" ? showAll : selectedCinemas.has(f));
+      }});
+      document.querySelectorAll('section[data-section="oggi-in-zona"] article.film[data-cinema]').forEach(function (card) {{
+        var match = showAll || selectedCinemas.has(card.getAttribute("data-cinema"));
+        card.classList.toggle("hidden-by-filter", !match);
+      }});
+      document.querySelectorAll(".cinema-section[data-cinema]").forEach(function (sec) {{
+        var match = showAll || selectedCinemas.has(sec.getAttribute("data-cinema"));
+        sec.classList.toggle("hidden-by-filter", !match);
+      }});
+    }}
     document.querySelectorAll(".cinema-filter-btn").forEach(function (btn) {{
       btn.addEventListener("click", function () {{
         var target = btn.getAttribute("data-filter");
-        document.querySelectorAll(".cinema-filter-btn").forEach(function (b) {{
-          b.classList.toggle("active", b === btn);
-        }});
-        document.querySelectorAll("#oggi-in-zona article.film[data-cinema]").forEach(function (card) {{
-          var match = target === "all" || card.getAttribute("data-cinema") === target;
-          card.classList.toggle("hidden-by-filter", !match);
-        }});
-        document.querySelectorAll(".cinema-section[data-cinema]").forEach(function (sec) {{
-          var match = target === "all" || sec.getAttribute("data-cinema") === target;
-          sec.classList.toggle("hidden-by-filter", !match);
-        }});
+        if (target === "all") {{
+          selectedCinemas.clear();
+        }} else if (selectedCinemas.has(target)) {{
+          selectedCinemas.delete(target);
+        }} else {{
+          selectedCinemas.add(target);
+        }}
+        applyCinemaFilter();
       }});
     }});
   </script>
