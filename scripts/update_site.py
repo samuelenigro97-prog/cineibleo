@@ -2486,6 +2486,40 @@ def render_page(
 """
 
 
+def write_pwa_icons() -> None:
+    """Materialise the PWA icons from data/icons_b64.json.
+
+    The icons are PNG binaries and the repository is updated through a
+    text-only snapshot channel, so their bytes travel base64-encoded in
+    a data file and are decoded here, at generation time; the workflow
+    commits the resulting icons/ folder like the other generated files.
+    Fail-soft: a missing or unreadable data file only costs the icons,
+    never the page update.
+    """
+    import base64
+
+    try:
+        payload = json.loads(
+            (ROOT / "data" / "icons_b64.json").read_text(encoding="utf-8")
+        )
+    except (OSError, json.JSONDecodeError):
+        return
+    if not isinstance(payload, dict):
+        return
+    icons_dir = ROOT / "icons"
+    icons_dir.mkdir(exist_ok=True)
+    for name, encoded in payload.items():
+        if not isinstance(name, str) or not name.endswith(".png"):
+            continue
+        try:
+            raw = base64.b64decode(str(encoded), validate=True)
+        except (ValueError, TypeError):
+            continue
+        target = icons_dir / name
+        if not target.exists() or target.read_bytes() != raw:
+            target.write_bytes(raw)
+
+
 def write_summary(
     new_at_cinema: list[str], released_today: list[str], source_title: str, count: int
 ) -> None:
@@ -2579,6 +2613,7 @@ def run() -> None:
         if film.get("release_date_it") == today.isoformat()
     )
 
+    write_pwa_icons()
     (ROOT / "data").mkdir(exist_ok=True)
     (ROOT / "index.html").write_text(
         render_page(
