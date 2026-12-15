@@ -1,1 +1,59 @@
-{"events":[{"city":"Pozzallo","date":"2026-12-15","director":"Jesse Eisenberg","free":true,"original_title":"When You Finish Saving the World","runtime_min":88,"source_url":"https://sudarte.it/blog-detail/post/643951/il-cinema-accende-il-natale-nei-quartieri-quattro-film-gratuiti-tra-modica-scicli-pozzallo-e-ispica","time":"20:30","title":"Quando avrai finito di salvare il mondo","venue":"Casa di Filip","year":2022},{"city":"Scicli","date":"2026-12-22","director":"Riccardo Milani","free":true,"original_title":null,"runtime_min":null,"source_url":"https://sudarte.it/blog-detail/post/643951/il-cinema-accende-il-natale-nei-quartieri-quattro-film-gratuiti-tra-modica-scicli-pozzallo-e-ispica","time":"20:30","title":"La vita va così","venue":"Casa delle Culture","year":2025},{"city":"Ispica","date":"2026-12-29","director":"Paolo Sorrentino","free":true,"original_title":"This Must Be the Place","runtime_min":null,"source_url":"https://sudarte.it/blog-detail/post/643951/il-cinema-accende-il-natale-nei-quartieri-quattro-film-gratuiti-tra-modica-scicli-pozzallo-e-ispica","time":"20:30","title":"This Must Be the Place","venue":"Casa delle associazioni","year":2011},{"city":"Modica","date":"2027-01-05","director":"Andrea Segre","free":true,"original_title":null,"runtime_min":null,"source_url":"https://sudarte.it/blog-detail/post/643951/il-cinema-accende-il-natale-nei-quartieri-quattro-film-gratuiti-tra-modica-scicli-pozzallo-e-ispica","time":"21:00","title":"Noi e la grande ambizione","venue":"Chiesa di San Nicolò ed Erasmo","year":2025}],"fundraiser_url":"https://www.gofundme.com/f/cinema-di-quartiere-off-christmas-edition","organizer":"ModicAltra","series":"Cinema di Quartiere OFF – Christmas Edition"}
+{
+  "events": [
+    {
+      "city": "Pozzallo",
+      "date": "2026-12-15",
+      "director": "Jesse Eisenberg",
+      "free": true,
+      "original_title": "When You Finish Saving the World",
+      "runtime_min": 88,
+      "source_url": "https://sudarte.it/blog-detail/post/643951/il-cinema-accende-il-natale-nei-quartieri-quattro-film-gratuiti-tra-modica-scicli-pozzallo-e-ispica",
+      "time": "20:30",
+      "title": "Quando avrai finito di salvare il mondo",
+      "venue": "Casa di Filip",
+      "year": 2022
+    },
+    {
+      "city": "Scicli",
+      "date": "2026-12-22",
+      "director": "Riccardo Milani",
+      "free": true,
+      "original_title": null,
+      "runtime_min": null,
+      "source_url": "https://sudarte.it/blog-detail/post/643951/il-cinema-accende-il-natale-nei-quartieri-quattro-film-gratuiti-tra-modica-scicli-pozzallo-e-ispica",
+      "time": "20:30",
+      "title": "La vita va così",
+      "venue": "Casa delle Culture",
+      "year": 2025
+    },
+    {
+      "city": "Ispica",
+      "date": "2026-12-29",
+      "director": "Paolo Sorrentino",
+      "free": true,
+      "original_title": "This Must Be the Place",
+      "runtime_min": null,
+      "source_url": "https://sudarte.it/blog-detail/post/643951/il-cinema-accende-il-natale-nei-quartieri-quattro-film-gratuiti-tra-modica-scicli-pozzallo-e-ispica",
+      "time": "20:30",
+      "title": "This Must Be the Place",
+      "venue": "Casa delle associazioni",
+      "year": 2011
+    },
+    {
+      "city": "Modica",
+      "date": "2027-01-05",
+      "director": "Andrea Segre",
+      "free": true,
+      "original_title": null,
+      "runtime_min": null,
+      "source_url": "https://sudarte.it/blog-detail/post/643951/il-cinema-accende-il-natale-nei-quartieri-quattro-film-gratuiti-tra-modica-scicli-pozzallo-e-ispica",
+      "time": "21:00",
+      "title": "Noi e la grande ambizione",
+      "venue": "Chiesa di San Nicolò ed Erasmo",
+      "year": 2025
+    }
+  ],
+  "fundraiser_url": "https://www.gofundme.com/f/cinema-di-quartiere-off-christmas-edition",
+  "organizer": "ModicAltra",
+  "series": "Cinema di Quartiere"
+}

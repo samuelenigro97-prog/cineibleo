@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import os
@@ -817,136 +818,8 @@ def load_quartiere_events(now: datetime) -> tuple[dict, list[dict]]:
     return data, events
 
 
-def resolve_quartiere_films(
-    events: list[dict],
-    films: list[dict],
-    watchlist_keys: set[str],
-    cache: dict[str, dict],
-    api_key: str,
-    watched: dict[str, dict],
-) -> list[tuple[dict, dict]]:
-    """Pair every event with a renderable film dict.
-
-    Watchlist titles reuse the Sofa Time film itself (watched/list state
-    and TMDB data included); the rest go through the programme-film
-    pipeline, so posters and watched state resolve exactly like cinema
-    programme titles and fill in at Actions runtime, where the TMDB key
-    lives.
-    """
-    by_title = {
-        fold(film["title_it"]): film for film in films if film.get("title_it")
-    }
-    pending: dict[str, dict] = {}
-    for event in events:
-        key = fold(str(event.get("title") or ""))
-        if key and key not in by_title and key not in watchlist_keys:
-            pending[key] = {"title": str(event["title"])}
-    resolved = {
-        film["programme_key"]: film
-        for film in load_programme_films(
-            pending, watchlist_keys, cache, api_key, watched
-        )
-    }
-    pairs: list[tuple[dict, dict]] = []
-    for event in events:
-        key = fold(str(event.get("title") or ""))
-        film = by_title.get(key) or resolved.get(key)
-        if film is None:
-            film = {
-                "id": f"quartiere-{key}",
-                "tmdb_id": None,
-                "programme_only": True,
-                "sofa_watchlist": False,
-                "sofa_lists": [],
-                "sofa_watched": None,
-                "title_it": str(event.get("title") or ""),
-                "poster_path": None,
-                "overview": "",
-                "runtime": event.get("runtime_min"),
-                "genres": [],
-                "vote_average": None,
-                "year": event.get("year"),
-                "imdb_id": None,
-                "trailer_youtube": None,
-            }
-        pairs.append((event, film))
-    return pairs
 
 
-def render_quartiere_section(
-    meta: dict, pairs: list[tuple[dict, dict]], today: date, now: datetime
-) -> str:
-    """The "Cinema di Quartiere" events section, or "" when it is over.
-
-    Styled after the series' own poster (condensed uppercase headings,
-    red-orange/cyan on near-black) via the scoped .quartiere CSS; the
-    rest of the page keeps its neutral style. Cards are the usual film
-    cards, so the Sofa Time watched/list bands apply unchanged.
-    """
-    if not pairs:
-        return ""
-    cards = []
-    for event, film in pairs:
-        day = date.fromisoformat(str(event["date"]))
-        screening = {
-            "day": WEEKDAY_NAMES_IT[day.weekday()],
-            "date": day.isoformat(),
-            "times": [str(event["time"])] if event.get("time") else [],
-        }
-        detail_parts = [
-            '<p class="q-venue">'
-            + html.escape(str(event.get("venue") or ""))
-            + ' <span class="q-city">· '
-            + html.escape(str(event.get("city") or ""))
-            + "</span></p>",
-            render_screenings(
-                [screening],
-                today,
-                runtime=film.get("runtime") or event.get("runtime_min"),
-                now=now,
-            ),
-        ]
-        if event.get("director"):
-            detail_parts.append(
-                '<p class="q-director">Regia di '
-                + html.escape(str(event["director"]))
-                + "</p>"
-            )
-        if event.get("free"):
-            detail_parts.append(
-                '<div class="badges"><span class="badge q-free">'
-                "Ingresso libero</span></div>"
-            )
-        cards.append(film_card(film, "".join(detail_parts)))
-    intro_bits = []
-    organizer = str(meta.get("organizer") or "").strip()
-    fundraiser = str(meta.get("fundraiser_url") or "").strip()
-    if organizer:
-        intro_bits.append(
-            f"Proiezioni gratuite a cura di {html.escape(organizer)}."
-        )
-    if fundraiser:
-        intro_bits.append(
-            '<a href="'
-            + html.escape(fundraiser, quote=True)
-            + '" target="_blank" rel="noopener">'
-            "Sostieni la raccolta fondi degli organizzatori</a>."
-        )
-    intro = (
-        '<p class="q-intro">' + " ".join(intro_bits) + "</p>" if intro_bits else ""
-    )
-    series = str(meta.get("series") or "Cinema di Quartiere OFF")
-    return (
-        '<section class="collapsible closed quartiere" data-section="quartiere">'
-        '<h2><button type="button" class="section-toggle" aria-expanded="false">'
-        + html.escape(series)
-        + f' <span class="count">{len(cards)}</span>'
-        + '<span class="chevron" aria-hidden="true">▾</span></button></h2>'
-        + '<div class="grid">'
-        + intro
-        + "".join(cards)
-        + "</div></section>"
-    )
 
 
 def fetch_giardino_programme(url: str, today: date) -> tuple[str, dict[str, dict]]:
@@ -1715,75 +1588,6 @@ def _showtime_expired(
     return remove_at is not None and now > remove_at
 
 
-def render_screenings(
-    screenings: list[dict],
-    today: date,
-    runtime: object = None,
-    now: datetime | None = None,
-) -> str:
-    """Showtimes in plain sight: one row per day, big time badges.
-
-    Rows and badges carry data-date / data-time attributes so the page's
-    inline script can mark past showtimes, highlight the next one and
-    flag films currently on screen, using the visitor's clock. Each
-    badge also carries data-dt (its local start) and data-remove-at
-    (start + runtime + grace): a showtime already past its removal
-    instant at generation time is not emitted at all, and the page's
-    cleanup script drops it later when the visitor's clock passes the
-    same instant. A day row whose showtimes were all dropped goes away
-    too; a day that never had showtimes (unconfirmed listings) keeps
-    its row.
-    """
-    if now is None:
-        now = datetime.now(ROME)
-    rows = []
-    for screening in resolve_screening_dates(screenings, today):
-        day = screening["day"]
-        row_date = None
-        if screening.get("date"):
-            row_date = date.fromisoformat(screening["date"])
-            day += " " + row_date.strftime("%d/%m")
-        urls = screening.get("urls") or {}
-        badges = []
-        for time in screening["times"]:
-            label = html.escape(time)
-            start = _showtime_start(row_date, time) if row_date else None
-            remove_at = (
-                _removal_instant(row_date, time, runtime) if row_date else None
-            )
-            if remove_at is not None and now > remove_at:
-                # The screening ended more than the grace ago: gone.
-                continue
-            stamp = ""
-            if start is not None and remove_at is not None:
-                dt_attr = start.strftime("%Y-%m-%dT%H:%M")
-                rm_attr = remove_at.strftime("%Y-%m-%dT%H:%M")
-                stamp = f' data-dt="{dt_attr}" data-remove-at="{rm_attr}"'
-            url = urls.get(time)
-            if url:
-                # Same chip, but tappable: it opens the booking page of
-                # this exact screening (Webtic performance link).
-                badges.append(
-                    f'<a class="time" data-time="{label}"{stamp} href="{html.escape(str(url), quote=True)}"'
-                    f' target="_blank" rel="noopener">{label}</a>'
-                )
-            else:
-                badges.append(
-                    f'<span class="time" data-time="{label}"{stamp}>{label}</span>'
-                )
-        if screening["times"] and not badges:
-            continue
-        times = "".join(badges)
-        date_attr = (
-            f' data-date="{html.escape(str(screening["date"]))}"'
-            if screening.get("date")
-            else ""
-        )
-        rows.append(
-            f'<div class="show"{date_attr}><span class="show-day">{html.escape(day)}</span>'
-            f'<span class="show-times">{times}</span></div>'
-        )
-    return "".join(rows)
 
 
 def sofa_time_url(film: dict) -> str:
@@ -1832,46 +1636,8 @@ def meta_line(film: dict) -> str:
     return " · ".join(parts)
 
 
-def status_band(film: dict) -> str:
-    """The card's one status band: icon PLUS text, never icon-only.
-
-    Watched wins over in-list (a film can sit in the watchlist and have
-    been seen already; a 1970 watchedAt still counts as watched, only
-    its date is not shown): exactly one band per card, or none. A film
-    with no band and a TMDB id gets the "+" add button on its poster
-    instead (see film_card).
-    """
-    watched = film.get("sofa_watched")
-    if watched:
-        label = "✓ GIÀ VISTO"
-        detail = ""
-        if watched.get("watched_on"):
-            detail += " · visto il " + format_date_it(watched["watched_on"])
-        if watched.get("plays") and watched["plays"] > 1:
-            detail += f" · {watched['plays']} visioni"
-        if detail:
-            label += f'<span class="status-detail">{html.escape(detail)}</span>'
-        return f'<span class="status-pill status-seen">{label}</span>'
-    if film.get("sofa_watchlist"):
-        return '<span class="status-pill status-list">★ NELLA TUA LISTA</span>'
-    return ""
 
 
-def extra_badges(film: dict, in_sala: bool) -> str:
-    """Secondary pills: custom Sofa Time list names, live on-air flag."""
-    badges = []
-    for list_name in film.get("sofa_lists") or []:
-        badges.append(
-            f'<span class="badge badge-list">Lista: {html.escape(str(list_name))}</span>'
-        )
-    if in_sala:
-        # Shown by the inline script only while a screening is actually on
-        # (start <= now < start + runtime); for films whose runtime is
-        # unknown the card has no data-runtime, so it is never shown.
-        badges.append(
-            '<span class="badge badge-now" style="display:none">● In sala adesso</span>'
-        )
-    return f'<div class="badges">{"".join(badges)}</div>' if badges else ""
 
 
 def plot_html(film: dict) -> str:
@@ -1920,6 +1686,8 @@ def film_card(
     show_nuvio: bool = False,
     in_sala: bool = False,
     cinema: dict | None = None,
+    cinema_ids: list[str] | None = None,
+    remove_at: str | None = None,
 ) -> str:
     title = html.escape(film["title_it"])
     tmdb_id = film.get("tmdb_id") or (None if film.get("programme_only") else film["id"])
@@ -1942,29 +1710,25 @@ def film_card(
         poster = (
             f'<div class="poster poster-empty" aria-hidden="true">{initial}</div>'
         )
-    # Status is carried by a pill in the card's actions row
-    # (status_band), never by an icon alone. The only mark left on the
-    # poster is the "+" add button, shown when the film has NO band
-    # (not watched, not in the list): it links the film's Sofa Time
-    # page, where it can be added to the list. It needs a TMDB id, so
-    # programme-only placeholders get none.
-    band = status_band(film)
-    poster_mark = ""
-    if not band and tmdb_id:
-        poster_mark = (
-            f'<a class="poster-add" href="{html.escape(sofa_time_url(film), quote=True)}" '
-            'target="_blank" rel="noopener" aria-label="Aggiungi alla lista in Sofa Time" '
-            'title="Non è nella tua lista: aggiungi in Sofa Time">+</a>'
-        )
-    poster_html = f'<div class="poster-wrap">{poster}{poster_mark}</div>'
+    # NO personal state is baked into the card: the watched/watchlist
+    # bands, the seen/in-list classes, the custom-list badges and the
+    # poster "+" button are Samuele's private layer and are added by
+    # the page's inline script only when his personal key is present
+    # (see PERSONAL_SCRIPT in render_page). The card carries the TMDB
+    # id in data-tmdb-id so that script can match films to his lists.
+    # The only badge rendered here is the public "in sala adesso" one,
+    # which the refresh script shows while a screening is on.
+    poster_html = f'<div class="poster-wrap">{poster}</div>'
     meta = meta_line(film)
     meta_html = f'<p class="meta">{html.escape(meta)}</p>' if meta else ""
-    badges_html = extra_badges(film, in_sala)
+    badges_html = ""
+    if in_sala:
+        badges_html = (
+            '<div class="badges">'
+            '<span class="badge badge-now" style="display:none">'
+            "● In sala adesso</span></div>"
+        )
     classes = "film"
-    if film.get("sofa_watched"):
-        classes += " seen"
-    elif film.get("sofa_watchlist"):
-        classes += " in-list"
     if (
         not film.get("poster_path")
         and not meta
@@ -1995,16 +1759,493 @@ def film_card(
             f'<span class="cinema-dot"></span>{c_name} · {c_city}'
             f"</div>"
         )
+    tmdb_attr = (
+        f' data-tmdb-id="{html.escape(str(tmdb_id), quote=True)}"'
+        if tmdb_id
+        else ""
+    )
+    cinemas_attr = ""
+    if cinema_ids:
+        cinemas_attr = (
+            ' data-cinemas="'
+            + html.escape(" ".join(cinema_ids), quote=True)
+            + '"'
+        )
+    remove_attr = (
+        f' data-remove-at="{html.escape(remove_at, quote=True)}"'
+        if remove_at
+        else ""
+    )
     return (
-        f'<article class="{classes}"{runtime_attr}{cinema_attr}>'
+        f'<article class="{classes}"{runtime_attr}{cinema_attr}{tmdb_attr}{cinemas_attr}{remove_attr}>'
         '<div class="film-main">'
         f"{poster_html}"
         '<div class="film-body">'
         f"{cinema_pill}{title_html}"
         f"{meta_html}{badges_html}{detail_html}"
-        f"{plot_html(film)}{actions_html(film, show_nuvio, show_sofa, band)}"
+        f"{plot_html(film)}{actions_html(film, show_nuvio, show_sofa)}"
         "</div></div></article>"
     )
+
+
+def day_label(day_date: date, today: date) -> str:
+    """Day-group heading: Oggi / Domani / weekday + dd/mm."""
+    if day_date == today:
+        return "Oggi"
+    if day_date == today + timedelta(days=1):
+        return "Domani"
+    return (
+        f"{WEEKDAY_NAMES_IT[day_date.weekday()]} "
+        f"{day_date.strftime('%d/%m')}"
+    )
+
+
+def _time_chip(
+    time_value: str,
+    url: str | None,
+    day_date: date,
+    runtime: object,
+    now: datetime,
+) -> str | None:
+    """One showtime chip, or None when it is already past its removal
+    instant (start + runtime + grace) at generation time."""
+    if _showtime_expired(day_date, time_value, runtime, now):
+        return None
+    label = html.escape(time_value)
+    start = _showtime_start(day_date, time_value)
+    remove_at = _removal_instant(day_date, time_value, runtime)
+    stamp = ""
+    if start is not None and remove_at is not None:
+        stamp = (
+            f' data-dt="{start.strftime("%Y-%m-%dT%H:%M")}"'
+            f' data-remove-at="{remove_at.strftime("%Y-%m-%dT%H:%M")}"'
+        )
+    if url:
+        return (
+            f'<a class="time" data-time="{label}"{stamp} '
+            f'href="{html.escape(str(url), quote=True)}" '
+            f'target="_blank" rel="noopener">{label}</a>'
+        )
+    return f'<span class="time" data-time="{label}"{stamp}>{label}</span>'
+
+
+def build_film_schedule(
+    cinema_showings: list[tuple[dict, dict]],
+    film: dict,
+    today: date,
+    now: datetime,
+) -> dict | None:
+    """One film's showings across every cinema, normalized for the
+    film-first view.
+
+    Past dates and expired showtimes (the generator's expiry rule)
+    are dropped. Returns None when nothing remains; otherwise a dict
+    with the day groups plus the aggregates the card and the sort need:
+    ``days`` [(date, [(cinema, chips_html, unconfirmed, venue, free),
+    ...]), ...] (venue/free are per-screening extras used by the
+    Cinema di Quartiere events),
+    ``has_today``, ``next_dt`` (earliest remaining start, or None when
+    only unconfirmed listings remain), ``last_remove_at`` (when the
+    film's last chip leaves the page) and ``any_unconfirmed``.
+    """
+    runtime = film.get("runtime")
+    by_date: dict[date, list[tuple[dict, list[str], bool]]] = {}
+    next_dt: datetime | None = None
+    last_remove_at: datetime | None = None
+    any_unconfirmed = False
+    for cinema, showing in cinema_showings:
+        unconfirmed = bool(showing.get("orari_da_confermare"))
+        for screening in resolve_screening_dates(showing["screenings"], today):
+            if not screening.get("date"):
+                # A screening whose day label is already an ISO date
+                # (some sources) resolves directly; anything else
+                # without a date cannot join a day group.
+                try:
+                    screening = {
+                        **screening,
+                        "date": date.fromisoformat(
+                            str(screening.get("day") or "")
+                        ).isoformat(),
+                    }
+                except ValueError:
+                    continue
+            day_date = date.fromisoformat(screening["date"])
+            if day_date < today:
+                continue
+            urls = screening.get("urls") or {}
+            chips: list[str] = []
+            for time_value in screening["times"]:
+                chip = _time_chip(
+                    time_value, urls.get(time_value), day_date, runtime, now
+                )
+                if chip is None:
+                    continue
+                chips.append(chip)
+                start = _showtime_start(day_date, time_value)
+                if start is not None and (next_dt is None or start < next_dt):
+                    next_dt = start
+                remove_at = _removal_instant(day_date, time_value, runtime)
+                if remove_at is not None and (
+                    last_remove_at is None or remove_at > last_remove_at
+                ):
+                    last_remove_at = remove_at
+            venue_label = screening.get("venue_label")
+            free = bool(screening.get("free"))
+            if chips:
+                by_date.setdefault(day_date, []).append(
+                    (cinema, chips, False, venue_label, free)
+                )
+            elif unconfirmed and not screening["times"] and day_date == today:
+                by_date.setdefault(day_date, []).append(
+                    (cinema, [], True, venue_label, free)
+                )
+                any_unconfirmed = True
+    if not by_date:
+        return None
+    days = [(day, by_date[day]) for day in sorted(by_date)]
+    return {
+        "days": days,
+        "has_today": today in by_date,
+        "next_dt": next_dt,
+        "last_remove_at": last_remove_at,
+        "any_unconfirmed": any_unconfirmed,
+    }
+
+
+def render_film_schedule(schedule: dict, today: date) -> str:
+    """Day groups; inside each day, one row per cinema (name in the
+    cinema's own colour) with that day's showtime chips."""
+    parts = []
+    for day_date, rows in schedule["days"]:
+        row_html = []
+        for cinema, chips, unconfirmed, venue_label, free in rows:
+            cid = html.escape(cinema["id"], quote=True)
+            c_primary = html.escape(cinema["colore_principale"], quote=True)
+            c_accent = html.escape(cinema["colore_secondario"], quote=True)
+            name = (
+                '<span class="show-cinema">'
+                f'<span class="cinema-dot"></span>{html.escape(cinema["nome"])}'
+                "</span>"
+            )
+            style = (
+                f' style="--cinema-primary:{c_primary};'
+                f'--cinema-accent:{c_accent}"'
+            )
+            extras = ""
+            if venue_label:
+                extras += (
+                    '<span class="show-venue">'
+                    + html.escape(str(venue_label))
+                    + "</span>"
+                )
+            if free:
+                extras += (
+                    '<span class="badge q-free">Ingresso libero</span>'
+                )
+            if unconfirmed:
+                row_html.append(
+                    f'<div class="show" data-date="{day_date.isoformat()}" '
+                    f'data-cinema="{cid}"{style}>{name}{extras}'
+                    '<span class="badge badge-unconfirmed">'
+                    "Orari da confermare</span></div>"
+                )
+            else:
+                row_html.append(
+                    f'<div class="show" data-date="{day_date.isoformat()}" '
+                    f'data-cinema="{cid}"{style}>{name}{extras}'
+                    f'<span class="show-times">{"".join(chips)}</span></div>'
+                )
+        parts.append(
+            '<div class="day-group">'
+            f'<div class="day-head">{html.escape(day_label(day_date, today))}</div>'
+            + "".join(row_html)
+            + "</div>"
+        )
+    return "".join(parts)
+
+
+# Fields of a watchlist film the personal layer needs to rebuild the
+# "Prossimamente" / "Già usciti" cards in the browser. Everything here
+# is public TMDB data; what makes the file personal is the SELECTION
+# (it is Samuele's watchlist), so it is only fetched by the browser
+# when his personal key is present, exactly like the Sofa Time Gist.
+PERSONAL_FILM_FIELDS = (
+    "id",
+    "title_it",
+    "poster_path",
+    "overview",
+    "runtime",
+    "genres",
+    "vote_average",
+    "year",
+    "imdb_id",
+    "trailer_youtube",
+    "release_date_it",
+)
+
+
+def personal_payload(
+    films: list[dict], playing_keys: set[str], today: date
+) -> dict:
+    """The personal layer's data file (data/personal.json): watchlist
+    films NOT in programming, split into future Italian releases
+    ("Prossimamente") and releases of the last 90 days ("Già usciti,
+    da recuperare"). The static page no longer contains them."""
+    upcoming: list[tuple[date, dict]] = []
+    recent: list[tuple[date, dict]] = []
+    cutoff = today - timedelta(days=90)
+    for film in films:
+        if not film.get("title_it"):
+            continue
+        if fold(film["title_it"]) in playing_keys:
+            continue
+        release_raw = film.get("release_date_it")
+        if not release_raw:
+            continue
+        try:
+            release = date.fromisoformat(release_raw)
+        except ValueError:
+            continue
+        entry = {field: film.get(field) for field in PERSONAL_FILM_FIELDS}
+        if release > today:
+            upcoming.append((release, entry))
+        elif cutoff <= release <= today:
+            recent.append((release, entry))
+    upcoming.sort(key=lambda pair: (pair[0], fold(pair[1]["title_it"] or "")))
+    recent.sort(key=lambda pair: pair[0], reverse=True)
+    return {
+        "upcoming": [entry for _, entry in upcoming],
+        "recent": [entry for _, entry in recent],
+    }
+
+
+# The personal layer, as a plain (non-f) string with two placeholders
+# the generator fills in: __KEY_HASH__ (SHA-256 of Samuele's personal
+# key — the key itself never reaches the page) and __GIST_URL__ (the
+# Sofa Time backup his lists are read from). Without a key match the
+# script returns immediately: the public page fetches none of his
+# data and shows none of it.
+PERSONAL_SCRIPT_TEMPLATE = """
+  <script>
+  (function () {
+    var KEY_HASH = "__KEY_HASH__";
+    var GIST_URL = "__GIST_URL__";
+    var STORE = "cineibleo-personal-key";
+    if (!KEY_HASH || !window.crypto || !crypto.subtle) { return; }
+    function sha256(text) {
+      return crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
+        .then(function (buf) {
+          return Array.prototype.map.call(new Uint8Array(buf), function (b) {
+            return ("0" + b.toString(16)).slice(-2);
+          }).join("");
+        });
+    }
+    function esc(s) {
+      return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+      });
+    }
+    function sofaDate(raw) {
+      if (!raw || typeof raw !== "string") { return null; }
+      var part = raw.slice(0, 10);
+      if (part.indexOf("1970") === 0) { return null; }
+      return /^\\d{4}-\\d{2}-\\d{2}$/.test(part) ? part : null;
+    }
+    function fmtDate(iso) {
+      var p = String(iso).split("-");
+      return p.length === 3 ? p[2] + "/" + p[1] + "/" + p[0] : String(iso);
+    }
+    function parseState(data) {
+      var state = { watched: {}, watchlist: {}, lists: {} };
+      Object.keys(data || {}).forEach(function (key) {
+        var entries = data[key];
+        if (!Array.isArray(entries)) { return; }
+        var base = key.split("_(")[0];
+        var lowered = base.toLowerCase();
+        function eachId(fn) {
+          entries.forEach(function (item) {
+            if (item && item.type !== "tv" && item.tmdb != null && /^\\d+$/.test(String(item.tmdb))) {
+              fn(String(item.tmdb), item);
+            }
+          });
+        }
+        if (lowered.indexOf("watchlistmovie") === 0) {
+          eachId(function (id) { state.watchlist[id] = true; });
+        } else if (lowered.indexOf("watchedmovie") === 0) {
+          eachId(function (id, item) {
+            state.watched[id] = {
+              watched_on: sofaDate(item.watchedAt),
+              plays: (typeof item.plays === "number" && item.plays > 0) ? item.plays : null
+            };
+          });
+        } else if (base.indexOf("__listid_") !== -1) {
+          var name = base.split("__listid_")[0].trim();
+          if (!name) { return; }
+          eachId(function (id) {
+            var arr = state.lists[id] || (state.lists[id] = []);
+            if (arr.indexOf(name) === -1) { arr.push(name); }
+          });
+        }
+      });
+      return state;
+    }
+    function applyBands(state) {
+      document.querySelectorAll("article.film[data-tmdb-id]").forEach(function (card) {
+        var id = card.getAttribute("data-tmdb-id");
+        var watched = state.watched[id];
+        var inList = !!state.watchlist[id];
+        var body = card.querySelector(".film-body");
+        if (!body) { return; }
+        var lists = state.lists[id] || [];
+        if (lists.length) {
+          var badges = body.querySelector(".badges");
+          if (!badges) {
+            badges = document.createElement("div");
+            badges.className = "badges";
+            body.insertBefore(badges, body.querySelector(".actions"));
+          }
+          lists.forEach(function (name) {
+            var b = document.createElement("span");
+            b.className = "badge badge-list";
+            b.textContent = "Lista: " + name;
+            badges.appendChild(b);
+          });
+        }
+        var actions = body.querySelector(".actions");
+        if (watched) {
+          card.classList.add("seen");
+          if (actions) {
+            var pill = document.createElement("span");
+            pill.className = "status-pill status-seen";
+            var detail = "";
+            if (watched.watched_on) { detail += " · visto il " + fmtDate(watched.watched_on); }
+            if (watched.plays && watched.plays > 1) { detail += " · " + watched.plays + " visioni"; }
+            pill.innerHTML = "✓ GIÀ VISTO" + (detail ? '<span class="status-detail">' + esc(detail) + "</span>" : "");
+            actions.appendChild(pill);
+          }
+        } else if (inList) {
+          card.classList.add("in-list");
+          if (actions) {
+            var pill2 = document.createElement("span");
+            pill2.className = "status-pill status-list";
+            pill2.textContent = "★ NELLA TUA LISTA";
+            actions.appendChild(pill2);
+          }
+        } else {
+          var wrap = card.querySelector(".poster-wrap");
+          if (wrap && !wrap.querySelector(".poster-add")) {
+            var add = document.createElement("a");
+            add.className = "poster-add";
+            add.href = "https://www.sofatime.app/d/?id=" + encodeURIComponent(id) + "&t=movie";
+            add.target = "_blank";
+            add.rel = "noopener";
+            add.title = "Non è nella tua lista: aggiungi in Sofa Time";
+            add.setAttribute("aria-label", "Aggiungi alla lista in Sofa Time");
+            add.textContent = "+";
+            wrap.appendChild(add);
+          }
+        }
+      });
+    }
+    function metaLine(f) {
+      var parts = [];
+      if (f.year) { parts.push(String(f.year)); }
+      if (f.runtime) { parts.push(f.runtime + " min"); }
+      if (f.genres && f.genres.length) { parts.push(f.genres.slice(0, 3).join(", ")); }
+      if (f.vote_average) { parts.push("★ " + String(f.vote_average).replace(".", ",")); }
+      return parts.join(" · ");
+    }
+    function payloadCard(f, kind) {
+      var title = esc(f.title_it || "");
+      var poster = f.poster_path
+        ? '<img class="poster" src="https://image.tmdb.org/t/p/w500' + esc(f.poster_path) + '" alt="Locandina di ' + title + '" loading="lazy">'
+        : '<div class="poster poster-empty" aria-hidden="true">' + esc((f.title_it || "?").charAt(0).toUpperCase()) + "</div>";
+      var meta = metaLine(f);
+      var release = f.release_date_it
+        ? '<p class="release">' + (kind === "upcoming" ? "Uscita italiana: " : "Uscito in Italia: ") + fmtDate(f.release_date_it) + "</p>"
+        : "";
+      var plot = f.overview ? '<p class="plot">' + esc(f.overview) + "</p>" : "";
+      var actions = "";
+      if (f.trailer_youtube) {
+        actions += '<a class="btn btn-trailer" href="https://www.youtube.com/watch?v=' + encodeURIComponent(f.trailer_youtube) + '" target="_blank" rel="noopener">▶ Trailer</a>';
+      }
+      if (kind === "recent" && f.imdb_id) {
+        actions += '<a class="btn btn-nuvio" href="nuvio://movie/' + encodeURIComponent(f.imdb_id) + '">Guarda in Nuvio</a>';
+        actions += '<a class="btn btn-web" href="https://web.stremio.com/#/search?query=' + encodeURIComponent(f.title_it || "") + '" target="_blank" rel="noopener">Cerca sul web</a>';
+      }
+      var icon = document.querySelector(".btn-sofa-icon img");
+      if (icon) {
+        actions += '<a class="btn btn-sofa-icon" href="https://www.sofatime.app/d/?id=' + encodeURIComponent(f.id) + '&t=movie" target="_blank" rel="noopener" title="Apri in Sofa Time" aria-label="Apri in Sofa Time"><img src="' + icon.getAttribute("src") + '" alt="Sofa Time" width="22" height="22"></a>';
+      }
+      var runtimeAttr = f.runtime ? ' data-runtime="' + parseInt(f.runtime, 10) + '"' : "";
+      return '<article class="film"' + runtimeAttr + ' data-tmdb-id="' + esc(f.id) + '">'
+        + '<div class="film-main"><div class="poster-wrap">' + poster + "</div>"
+        + '<div class="film-body"><h3><a href="https://www.themoviedb.org/movie/' + esc(f.id) + '?language=it-IT" target="_blank" rel="noopener">' + title + "</a></h3>"
+        + (meta ? '<p class="meta">' + esc(meta) + "</p>" : "")
+        + release + plot
+        + '<div class="actions">' + actions + "</div>"
+        + "</div></div></article>";
+    }
+    function wireToggle(section) {
+      var btn = section.querySelector(".section-toggle");
+      if (!btn) { return; }
+      btn.addEventListener("click", function () {
+        var closed = !section.classList.contains("closed");
+        section.classList.toggle("closed", closed);
+        btn.setAttribute("aria-expanded", closed ? "false" : "true");
+      });
+    }
+    function addPersonalSections(payload) {
+      var anchor = document.querySelector('section[data-section="in-programmazione"]');
+      if (!anchor || !payload) { return; }
+      [["upcoming", "prossimamente", "Prossimamente"], ["recent", "gia-usciti", "Già usciti, da recuperare"]].forEach(function (spec) {
+        var entries = payload[spec[0]] || [];
+        if (!entries.length) { return; }
+        var section = document.createElement("section");
+        section.className = "collapsible closed";
+        section.setAttribute("data-section", spec[1]);
+        section.innerHTML = '<h2><button type="button" class="section-toggle" aria-expanded="false">'
+          + spec[2] + ' <span class="count">' + entries.length + "</span>"
+          + '<span class="chevron" aria-hidden="true">▾</span></button></h2>'
+          + '<div class="grid">' + entries.map(function (f) { return payloadCard(f, spec[0]); }).join("") + "</div>";
+        anchor.parentNode.insertBefore(section, anchor.nextSibling);
+        anchor = section;
+        wireToggle(section);
+      });
+    }
+    function activate() {
+      var legend = document.querySelector(".legend.personal-only");
+      if (legend) { legend.hidden = false; legend.classList.add("on"); }
+      fetch(GIST_URL).then(function (r) { return r.json(); }).then(function (data) {
+        var state = parseState(data);
+        return fetch("data/personal.json")
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .catch(function () { return null; })
+          .then(function (payload) {
+            if (payload) { addPersonalSections(payload); }
+            applyBands(state);
+          });
+      }).catch(function () {});
+    }
+    var params = new URLSearchParams(location.search);
+    var urlKey = params.get("key");
+    var stored = null;
+    try { stored = localStorage.getItem(STORE); } catch (e) {}
+    var candidate = urlKey || stored;
+    if (!candidate) { return; }
+    sha256(candidate).then(function (hash) {
+      if (hash !== KEY_HASH) { return; }
+      try { localStorage.setItem(STORE, candidate); } catch (e) {}
+      if (urlKey) {
+        params.delete("key");
+        var qs = params.toString();
+        history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+      }
+      activate();
+    }).catch(function () {});
+  })();
+  </script>
+"""
 
 
 def render_page(
@@ -2014,6 +2255,8 @@ def render_page(
     today: date,
     source_title: str,
     quartiere: dict | None = None,
+    personal_key_hash: str = "",
+    now_dt: datetime | None = None,
 ) -> str:
     # Build lookup of all films by folded title
     films_by_key: dict[str, tuple[dict, bool]] = {}
@@ -2025,141 +2268,90 @@ def render_page(
         if key and key not in films_by_key:
             films_by_key[key] = (film, False)
 
-    all_playing_keys: set[str] = set()
-    for _, prog in cinema_programmes:
-        all_playing_keys.update(prog.keys())
+    if now_dt is None:
+        now_dt = datetime.now(ROME)
 
-    upcoming, recent = [], []
-    cutoff = today - timedelta(days=90)
-    for film in films:
-        if not film.get("title_it"):
-            continue
-        if fold(film["title_it"]) in all_playing_keys:
-            continue
-        release_raw = film.get("release_date_it")
-        release = date.fromisoformat(release_raw) if release_raw else None
-        if release and release > today:
-            upcoming.append((release, film))
-        elif release and cutoff <= release <= today:
-            recent.append((release, film))
-
-    now_dt = datetime.now(ROME)
-    now_hhmm = now_dt.strftime("%H:%M")
-    today_iso = today.isoformat()
-
-    def card_detail(film: dict, showing: dict) -> str:
-        detail = render_screenings(
-            showing["screenings"],
-            today,
-            runtime=film.get("runtime"),
-            now=now_dt,
-        )
-        if showing.get("orari_da_confermare"):
-            detail = (
-                '<div class="badges"><span class="badge badge-unconfirmed">'
-                "Orari da confermare</span></div>"
-            ) + detail
-        return detail
-
-    oggi_entries: list[tuple[str, str, dict, dict, dict]] = []
-    cinema_sections_html: list[str] = []
-
+    # Film-first model: group every cinema's showings by film. A film
+    # resolved through several programme keys (e.g. a watchlist entry
+    # and a programme-only entry with the same TMDB id) keeps the
+    # richest dict: the watchlist one wins over a programme-only one.
+    grouped: dict[str, dict] = {}
     for cinema, prog in cinema_programmes:
-        in_sala_entries: list[tuple[dict, dict, bool]] = []
-        pross_entries: list[tuple[dict, dict, bool]] = []
-
         for key, showing in prog.items():
             pair = films_by_key.get(key)
             if not pair:
                 continue
-            film, in_list = pair
-            resolved = resolve_screening_dates(showing["screenings"], today)
-            live_times = sorted(
-                t
-                for s in resolved
-                if s.get("date") == today_iso
-                for t in s["times"]
-                if not _showtime_expired(today, t, film.get("runtime"), now_dt)
-            )
-            if live_times:
-                oggi_entries.append((live_times[0], fold(film["title_it"]), cinema, film, showing))
-            elif showing.get("orari_da_confermare") and any(
-                s.get("date") == today_iso for s in resolved
+            film = pair[0]
+            group = grouped.get(film["id"])
+            if group is None:
+                group = {"film": film, "showings": []}
+                grouped[film["id"]] = group
+            elif group["film"].get("programme_only") and not film.get(
+                "programme_only"
             ):
-                # Listed for today but with unconfirmed times: keep it in
-                # "Oggi in zona", sorted after the timed screenings.
-                oggi_entries.append(("23:59", fold(film["title_it"]), cinema, film, showing))
+                group["film"] = film
+            group["showings"].append((cinema, showing))
 
-            if showing.get("coming_soon"):
-                pross_entries.append((film, showing, in_list))
-            else:
-                in_sala_entries.append((film, showing, in_list))
-
-        def cinema_sort(entry: tuple[dict, dict, bool]) -> tuple:
-            film, showing, in_list = entry
-            todays_times = sorted(
-                t
-                for s in resolve_screening_dates(showing["screenings"], today)
-                if s.get("date") == today_iso
-                for t in s["times"]
-            )
-            upcoming_times = [t for t in todays_times if t >= now_hhmm]
-            next_time = upcoming_times[0] if upcoming_times else "99:99"
-            return (0 if in_list else 1, 0 if upcoming_times else 1, next_time, fold(film["title_it"]))
-
-        in_sala_entries.sort(key=cinema_sort)
-        pross_entries.sort(key=lambda e: (0 if e[2] else 1, fold(e[0]["title_it"])))
-
-        in_sala_cards = [
-            film_card(f, card_detail(f, s), in_sala=True, cinema=cinema)
-            for f, s, _ in in_sala_entries
-        ]
-        pross_cards = [
-            film_card(f, card_detail(f, s), in_sala=False, cinema=cinema)
-            for f, s, _ in pross_entries
-        ]
-
-        cid = html.escape(cinema["id"], quote=True)
-        c1 = html.escape(cinema["colore_principale"], quote=True)
-        c2 = html.escape(cinema["colore_secondario"], quote=True)
-        cname = html.escape(cinema["nome"])
-        ccity = html.escape(cinema["citta"])
-
-        inner_parts = []
-        if in_sala_cards:
-            inner_parts.append(
-                f'<div class="sub-head">IN SALA <span>{len(in_sala_cards)}</span></div>'
-                f'<div class="grid">{"".join(in_sala_cards)}</div>'
-            )
-        if pross_cards:
-            inner_parts.append(
-                f'<div class="sub-head">PROSSIMAMENTE <span>{len(pross_cards)}</span></div>'
-                f'<div class="grid">{"".join(pross_cards)}</div>'
-            )
-        if not inner_parts:
-            nota = str(cinema.get("nota") or "").strip()
-            empty_text = nota or "Nessuno spettacolo in programma al momento."
-            inner_parts.append(f'<p class="empty">{html.escape(empty_text)}</p>')
-
-        cinema_sections_html.append(
-            f'<details class="cinema-section" data-cinema="{cid}" style="--cinema-primary:{c1};--cinema-accent:{c2}">'
-            f'<summary class="cinema-summary">'
-            f'<span class="cinema-summary-title"><span class="cinema-dot"></span>{cname} <span class="cinema-city">· {ccity}</span></span>'
-            f'<span class="cinema-summary-count">{len(in_sala_cards)} in sala · {len(pross_cards)} pross.</span>'
-            f'</summary>'
-            f'<div class="cinema-body">{"".join(inner_parts)}</div>'
-            f'</details>'
+    film_entries: list[tuple[tuple, dict, dict]] = []
+    for group in grouped.values():
+        film = group["film"]
+        schedule = build_film_schedule(group["showings"], film, today, now_dt)
+        if schedule is None:
+            continue
+        next_dt = schedule["next_dt"]
+        sort_dt = next_dt or datetime(
+            today.year, today.month, today.day, 23, 59, tzinfo=ROME
         )
+        sort_key = (
+            0 if schedule["has_today"] else 1,
+            sort_dt,
+            fold(film["title_it"]),
+        )
+        film_entries.append((sort_key, film, schedule))
+    film_entries.sort(key=lambda entry: entry[0])
 
-    oggi_entries.sort(key=lambda x: (x[0], x[1]))
-    oggi_cards = [
-        film_card(film, card_detail(film, showing), in_sala=True, cinema=cinema)
-        for _, _, cinema, film, showing in oggi_entries
-    ]
-    in_theatre = oggi_cards
-
-    upcoming.sort(key=lambda pair: (pair[0], fold(pair[1]["title_it"])))
-    recent.sort(key=lambda pair: pair[0], reverse=True)
+    film_cards: list[str] = []
+    for _, film, schedule in film_entries:
+        cinema_ids: list[str] = []
+        for _, rows in schedule["days"]:
+            for cinema, _chips, _unconf, _venue, _free in rows:
+                if cinema["id"] not in cinema_ids:
+                    cinema_ids.append(cinema["id"])
+        if schedule["next_dt"] is not None:
+            next_label = (
+                day_label(schedule["next_dt"].date(), today)
+                + " "
+                + schedule["next_dt"].strftime("%H:%M")
+            )
+        else:
+            next_label = "Orari da confermare"
+        n_days = len(schedule["days"])
+        detail = (
+            '<details class="showtimes"><summary>'
+            '<span class="showtimes-label">Orari</span>'
+            f'<span class="showtimes-next">{html.escape(next_label)}</span>'
+            f'<span class="showtimes-days">{n_days} giornat'
+            + ("a" if n_days == 1 else "e")
+            + '</span><span class="chevron" aria-hidden="true">▾</span>'
+            "</summary>"
+            '<div class="showtimes-body">'
+            + render_film_schedule(schedule, today)
+            + "</div></details>"
+        )
+        remove_at = None
+        if schedule["last_remove_at"] is not None and not schedule[
+            "any_unconfirmed"
+        ]:
+            remove_at = schedule["last_remove_at"].strftime("%Y-%m-%dT%H:%M")
+        film_cards.append(
+            film_card(
+                film,
+                detail,
+                in_sala=schedule["has_today"],
+                cinema_ids=cinema_ids,
+                remove_at=remove_at,
+            )
+        )
 
     def section(section_id: str, title: str, entries: list[str], empty: str) -> str:
         content = "\n".join(entries) if entries else f'<p class="empty">{html.escape(empty)}</p>'
@@ -2171,41 +2363,59 @@ def render_page(
             f'<div class="grid">{content}</div></section>'
         )
 
-    quartiere_html = ""
-    if quartiere:
-        quartiere_html = render_quartiere_section(
-            quartiere.get("meta") or {},
-            quartiere.get("pairs") or [],
-            today,
-            now_dt,
+    # Public notes next to the filters: cinemas without a readable
+    # programme source keep theirs (they exist, they just contribute
+    # no films yet), and the Cinema di Quartiere note carries the
+    # series blurb plus the organizers' fundraiser link, now that the
+    # events live inside the film list instead of a dedicated section.
+    quartiere_meta = (quartiere or {}).get("meta") or {}
+    note_parts: list[str] = []
+    for c, _ in cinema_programmes:
+        accent = html.escape(c["colore_secondario"], quote=True)
+        head = (
+            f'<span class="cinema-dot" style="background:{accent}"></span>'
+            f'<strong>{html.escape(c["nome"])} · {html.escape(c["citta"])}</strong>'
+        )
+        if c.get("tipo_fonte") == "nessuna" and str(c.get("nota") or "").strip():
+            note_parts.append(
+                f'<p class="cinema-note">{head} — '
+                f'{html.escape(str(c["nota"]))}</p>'
+            )
+        elif c.get("tipo_fonte") == "quartiere":
+            bits = []
+            organizer = str(quartiere_meta.get("organizer") or "").strip()
+            fundraiser = str(quartiere_meta.get("fundraiser_url") or "").strip()
+            if organizer:
+                bits.append(
+                    f"Proiezioni gratuite a cura di {html.escape(organizer)}."
+                )
+            if fundraiser:
+                bits.append(
+                    '<a href="'
+                    + html.escape(fundraiser, quote=True)
+                    + '" target="_blank" rel="noopener">'
+                    "Sostieni la raccolta fondi degli organizzatori</a>."
+                )
+            if bits:
+                note_parts.append(
+                    f'<p class="cinema-note">{head} — ' + " ".join(bits) + "</p>"
+                )
+    cinema_notes = ""
+    if note_parts:
+        cinema_notes = (
+            '<div class="cinema-notes">' + "".join(note_parts) + "</div>"
         )
 
     today_label = today.strftime("%d/%m/%Y")
-    upcoming_cards = [
-        film_card(
-            film,
-            '<p class="release">Uscita italiana: '
-            + release.strftime("%d/%m/%Y")
-            + "</p>",
-        )
-        for release, film in upcoming
-    ]
-    recent_cards = [
-        film_card(
-            film,
-            '<p class="release">Uscito in Italia: '
-            + release.strftime("%d/%m/%Y")
-            + "</p>",
-            show_nuvio=True,
-        )
-        for release, film in recent
-    ]
+    personal_script = PERSONAL_SCRIPT_TEMPLATE.replace(
+        "__KEY_HASH__", personal_key_hash
+    ).replace("__GIST_URL__", SOFA_URL)
     return f"""<!doctype html>
 <html lang="it">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101114">
+  <meta name="theme-color" content="#0B0B0D">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -2217,22 +2427,22 @@ def render_page(
   <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <title>{APP_NAME}</title>
   <style>
-    :root {{ color-scheme: dark; font-family: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif; background: #101114; color: #ffffff; }}
+    :root {{ color-scheme: dark; font-family: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif; background: #0B0B0D; color: #FAF5EC; }}
     * {{ box-sizing: border-box; }}
-    body {{ margin: 0 auto; max-width: 960px; padding: 28px 16px 56px; min-height: 100vh; background-color: #101114; background-image: linear-gradient(180deg, #17181C 0%, #101114 42%, #0A0A0C 100%); background-attachment: fixed; }}
+    body {{ margin: 0 auto; max-width: 960px; padding: 28px 16px 56px; min-height: 100vh; background-color: #0B0B0D; background-image: linear-gradient(180deg, #16171B 0%, #0B0B0D 42%, #060607 100%); background-attachment: fixed; }}
     header {{ padding: 8px 0 24px; }}
-    h1 {{ font-size: clamp(2rem, 8vw, 3.2rem); line-height: 1.05; margin: 0 0 10px; letter-spacing: -.01em; text-transform: uppercase; color: #ffffff; }}
+    h1 {{ font-family: "Oswald", "Space Grotesk", sans-serif; font-weight: 700; font-size: clamp(2.2rem, 8vw, 3.4rem); line-height: 1.02; margin: 0 0 10px; letter-spacing: .015em; text-transform: uppercase; color: #FAF5EC; }}
     header p, .updated {{ color: rgba(255, 255, 255, .62); margin: 0; }}
     section {{ margin: 26px 0 34px; }}
-    h2 {{ font-size: 1.35rem; margin: 0 0 14px; color: #ffffff; text-transform: uppercase; }}
+    h2 {{ font-family: "Oswald", "Space Grotesk", sans-serif; font-weight: 600; font-size: 1.45rem; margin: 0 0 14px; color: #FAF5EC; text-transform: uppercase; letter-spacing: .03em; }}
     .section-toggle {{ background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; cursor: pointer; }}
-    .section-toggle:focus-visible {{ outline: 2px solid #ffffff; outline-offset: 3px; border-radius: 6px; }}
-    h2 .count {{ background: #F2F2F4; border-radius: 999px; padding: 2px 9px; font-size: .85rem; color: #101114; font-weight: 700; }}
+    .section-toggle:focus-visible {{ outline: 2px solid #29ABE2; outline-offset: 3px; border-radius: 6px; }}
+    h2 .count {{ background: #E8442E; border-radius: 999px; padding: 2px 9px; font-size: .85rem; color: #FFF7ED; font-weight: 700; }}
     .chevron {{ color: rgba(255, 255, 255, .6); font-size: 1.05rem; line-height: 1; margin-left: auto; transition: transform .2s ease; }}
     section.closed .chevron {{ transform: rotate(-90deg); }}
     section.closed .grid {{ display: none; }}
     .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; align-items: start; }}
-    .film {{ display: flex; flex-direction: column; gap: 10px; border: 1px solid rgba(255, 255, 255, .09); border-radius: 16px; background: #1B1C20; padding: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }}
+    .film {{ display: flex; flex-direction: column; gap: 10px; border: 1px solid rgba(255, 255, 255, .09); border-radius: 16px; background: #17181B; padding: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }}
     .film.in-list {{ border-color: rgba(44, 183, 198, .85); box-shadow: 0 0 0 1px rgba(44, 183, 198, .5), 0 0 26px rgba(44, 183, 198, .2), 0 10px 30px rgba(0, 0, 0, .45); }}
     .film-main {{ display: flex; gap: 12px; }}
     .status-pill, .mini-band {{ font-weight: 800; letter-spacing: .05em; text-transform: uppercase; border-radius: 999px; }}
@@ -2268,18 +2478,38 @@ def render_page(
     .show-times {{ display: inline-flex; flex-wrap: wrap; gap: 6px; }}
     .time {{ background: #2A2B31; color: #ffffff; font-weight: 800; font-size: 1.12rem; border-radius: 10px; padding: 5px 12px; letter-spacing: .01em; }}
     .time.past {{ opacity: .35; filter: grayscale(.5); }}
-    .time.next {{ background: #F2F2F4; color: #101114; box-shadow: 0 0 0 2px rgba(255, 255, 255, .25), 0 0 14px rgba(255, 255, 255, .18); }}
+    .time.next {{ background: #E8442E; color: #FFF7ED; box-shadow: 0 0 0 2px rgba(232, 68, 46, .35), 0 0 14px rgba(232, 68, 46, .3); }}
     a.time, a.time:hover {{ text-decoration: none; }}
-    article.film[data-cinema] .time {{ background: color-mix(in srgb, var(--cinema-accent, #888888) 20%, #232428); border: 1px solid color-mix(in srgb, var(--cinema-accent, #888888) 40%, transparent); }}
-    article.film[data-cinema] .time.next {{ background: var(--cinema-accent, #F2F2F4); color: #101114; border-color: transparent; box-shadow: 0 0 14px color-mix(in srgb, var(--cinema-accent, #888888) 55%, transparent); }}
+    .show[data-cinema] .time {{ background: color-mix(in srgb, var(--cinema-accent, #888888) 20%, #232428); border: 1px solid color-mix(in srgb, var(--cinema-accent, #888888) 40%, transparent); }}
+    .show[data-cinema] .time.next {{ background: var(--cinema-accent, #F2F2F4); color: #101114; border-color: transparent; box-shadow: 0 0 14px color-mix(in srgb, var(--cinema-accent, #888888) 55%, transparent); }}
+    .show-cinema {{ display: inline-flex; align-items: center; gap: 7px; font-weight: 700; color: var(--cinema-accent, #FAF5EC); min-width: 9.2rem; }}
+    .show-venue {{ color: rgba(250, 245, 236, .72); font-size: .88rem; font-weight: 600; }}
+    .day-group {{ margin: 0 0 10px; }}
+    .day-group:last-child {{ margin-bottom: 0; }}
+    .day-head {{ font-family: "Oswald", "Space Grotesk", sans-serif; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: #29ABE2; font-size: .98rem; margin: 0 0 6px; }}
+    details.showtimes {{ border-top: 1px solid rgba(255, 255, 255, .1); padding-top: 8px; }}
+    details.showtimes summary {{ display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; padding: 2px 0; }}
+    details.showtimes summary::-webkit-details-marker {{ display: none; }}
+    .showtimes-label {{ font-family: "Oswald", "Space Grotesk", sans-serif; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: #FAF5EC; }}
+    .showtimes-next {{ color: #E8442E; font-weight: 700; }}
+    .showtimes-days {{ color: rgba(250, 245, 236, .55); font-size: .85rem; margin-left: auto; }}
+    details.showtimes .chevron {{ margin-left: 0; }}
+    details.showtimes[open ] .chevron {{ transform: rotate(180deg); }}
+    .showtimes-body {{ padding-top: 8px; }}
+    .cinema-notes {{ margin-top: 14px; display: grid; gap: 8px; }}
+    .cinema-note {{ margin: 0; display: flex; gap: 8px; align-items: baseline; color: rgba(250, 245, 236, .75); font-size: .9rem; line-height: 1.45; }}
+    .cinema-note .cinema-dot {{ flex: none; position: relative; top: -1px; }}
+    .cinema-note a {{ color: #29ABE2; font-weight: 700; }}
+    .personal-only {{ display: none; }}
+    .personal-only.on {{ display: block; }}
     .release {{ color: #EDEDEF; font-weight: 700; margin: 0 0 6px; font-size: 1rem; }}
     .plot {{ color: rgba(255, 255, 255, .87); margin: 0 0 8px; font-size: .94rem; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }}
     .actions {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }}
     .btn {{ display: inline-block; border-radius: 999px; padding: 8px 14px; font-size: .9rem; font-weight: 700; text-decoration: none; }}
-    .btn-trailer {{ background: #dc2626; color: #fff; }}
-    .btn-nuvio {{ background: #7c3aed; color: #fff; }}
+    .btn-trailer {{ background: #E8442E; color: #FFF7ED; }}
+    .btn-nuvio {{ background: #29ABE2; color: #06121E; }}
     .btn-web, .btn-sofa {{ background: transparent; color: #ffffff; border: 1px solid rgba(255, 255, 255, .4); }}
-    a {{ color: #F5F5F7; text-decoration: none; }} a:hover {{ text-decoration: underline; }}
+    a {{ color: #FAF5EC; text-decoration: none; }} a:hover {{ text-decoration: underline; }}
     .btn:hover {{ text-decoration: none; filter: brightness(1.12); }}
     .empty {{ color: rgba(255, 255, 255, .55); margin: 0; }}
     footer {{ border-top: 1px solid rgba(255, 255, 255, .12); padding-top: 16px; color: rgba(255, 255, 255, .45); font-size: .82rem; }}
@@ -2287,31 +2517,10 @@ def render_page(
     .cinema-filter-btn {{ display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.05); color: #e2e8f0; font-family: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; transition: all .15s ease; }}
     .cinema-filter-btn:hover {{ background: rgba(255,255,255,.12); }}
     .cinema-filter-btn.active {{ background: var(--btn-accent, #F2F2F4); color: #101114; border-color: transparent; }}
-    .cinema-pill {{ display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: .74rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; background: color-mix(in srgb, var(--cinema-primary, #1e293b) 72%, #000); color: var(--cinema-accent, #e2e8f0); border: 1px solid color-mix(in srgb, var(--cinema-accent, #94a3b8) 65%, transparent); margin-bottom: 6px; width: fit-content; }}
     .cinema-dot {{ width: 8px; height: 8px; border-radius: 50%; background: var(--cinema-accent, #F2F2F4); display: inline-block; flex-shrink: 0; }}
-    article.film[data-cinema] {{ border-color: var(--cinema-accent, rgba(255,255,255,.35)); border-left: 4px solid var(--cinema-accent, rgba(255,255,255,.35)); box-shadow: inset 0 3px 0 color-mix(in srgb, var(--cinema-accent, #888888) 55%, transparent), 0 10px 30px rgba(0, 0, 0, .45); }}
-    .cinema-section {{ margin-top: 26px; border: 1px solid color-mix(in srgb, var(--cinema-accent, #888888) 32%, rgba(255,255,255,.05)); border-radius: 14px; background: #141518; overflow: hidden; }}
-    .cinema-summary {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; cursor: pointer; list-style: none; background: color-mix(in srgb, var(--cinema-primary, #1a1a1a) 62%, #101114); border-bottom: 2px solid var(--cinema-accent, rgba(255,255,255,.2)); user-select: none; }}
-    .cinema-summary::-webkit-details-marker {{ display: none; }}
-    .cinema-summary-title {{ display: inline-flex; align-items: center; gap: 9px; font-weight: 700; font-size: 1.08rem; text-transform: uppercase; letter-spacing: .04em; color: var(--cinema-accent, #f8fafc); }}
-    .cinema-city {{ font-weight: 500; color: rgba(248,250,252,.65); font-size: .92rem; }}
-    .cinema-summary-count {{ font-size: .82rem; color: rgba(248,250,252,.7); font-weight: 600; }}
-    .cinema-body {{ padding: 16px; }}
-    .sub-head {{ display: flex; align-items: center; gap: 8px; font-size: .85rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(248,250,252,.75); margin: 14px 0 10px; }}
-    .sub-head:first-child {{ margin-top: 0; }}
-    .sub-head span {{ background: rgba(255,255,255,.1); color: #f8fafc; padding: 2px 8px; border-radius: 999px; font-size: .75rem; }}
     .hidden-by-filter {{ display: none !important; }}
-    .quartiere {{ border-top: 3px solid #E8442E; padding-top: 20px; }}
-    .quartiere .section-toggle {{ font-family: "Oswald", "Space Grotesk", sans-serif; letter-spacing: .04em; }}
-    .quartiere h2 .count {{ background: #E8442E; color: #FFF7ED; }}
-    .quartiere .film {{ border-left: 4px solid #E8442E; }}
-    .q-intro {{ grid-column: 1 / -1; margin: 0; color: rgba(255, 247, 237, .78); line-height: 1.5; }}
-    .q-intro a {{ color: #29ABE2; }}
-    .q-venue {{ margin: 0; font-weight: 700; color: #29ABE2; }}
-    .q-city {{ color: rgba(255, 255, 255, .65); font-weight: 500; }}
-    .q-director {{ margin: 0; color: rgba(255, 255, 255, .62); font-size: .9rem; }}
     .q-free {{ background: #E8442E; color: #FFF7ED; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }}
-    @media (max-width: 480px) {{ body {{ padding-top: 22px; }} section {{ margin-top: 22px; }} .poster {{ width: 92px; min-width: 92px; height: 138px; }} .film.compact .poster {{ width: 52px; min-width: 52px; height: 70px; }} .time {{ font-size: 1.02rem; }} .cinema-body {{ padding: 12px; }} }}
+    @media (max-width: 480px) {{ body {{ padding-top: 22px; }} section {{ margin-top: 22px; }} .poster {{ width: 92px; min-width: 92px; height: 138px; }} .film.compact .poster {{ width: 52px; min-width: 52px; height: 70px; }} .time {{ font-size: 1.02rem; }} }}
   </style>
 </head>
 <body>
@@ -2322,22 +2531,14 @@ def render_page(
       <button type="button" class="cinema-filter-btn active" data-filter="all">Tutte le sale</button>
       {"".join(f'<button type="button" class="cinema-filter-btn" data-filter="{html.escape(c["id"], quote=True)}" style="--btn-accent:{html.escape(c["colore_secondario"], quote=True)}"><span class="cinema-dot" style="background:{html.escape(c["colore_secondario"], quote=True)}"></span>{html.escape(c["nome"])} · {html.escape(c["citta"])}</button>' for c, _ in cinema_programmes)}
     </div>
+    {cinema_notes}
   </header>
-  <div class="legend" aria-label="Legenda degli stati">
+  <div class="legend personal-only" aria-label="Legenda degli stati" hidden>
     <p><span class="mini-band status-seen">✓ GIÀ VISTO</span> Film che hai già visto: la locandina è attenuata, è già fatto.</p>
     <p><span class="mini-band status-list">★ NELLA TUA LISTA</span> È nella tua watchlist Sofa Time, ancora da vedere.</p>
     <p><span class="legend-plus">+</span> Nessuna etichetta: non è nella tua lista. Tocca il + sulla locandina per aggiungerlo in Sofa Time.</p>
   </div>
-  {section("oggi-in-zona", "Oggi in provincia", in_theatre, "Nessuno spettacolo in programma oggi nelle sale attive.")}
-  {quartiere_html}
-  <section id="per-sala">
-    <div class="section-head">
-      <h2>Sale della provincia</h2>
-    </div>
-    {"".join(cinema_sections_html)}
-  </section>
-  {section("prossimamente", "Prossimamente", upcoming_cards, "Nessuna uscita italiana futura trovata nella watchlist.")}
-  {section("gia-usciti", "Già usciti, da recuperare", recent_cards, "Nessuna uscita degli ultimi 90 giorni da recuperare.")}
+  {section("in-programmazione", "In programmazione", film_cards, "Nessuno spettacolo in programma nelle sale attive.")}
   <footer class="updated">Aggiornato il {today_label}. Programmazione: {html.escape(source_title)} · Locandine, trame, trailer e date italiane: TMDB · Stato di visione e liste: Sofa Time.</footer>
   <script>
   (function () {{
@@ -2411,13 +2612,21 @@ def render_page(
         var f = b.getAttribute("data-filter");
         b.classList.toggle("active", f === "all" ? showAll : selectedCinemas.has(f));
       }});
-      document.querySelectorAll('section[data-section="oggi-in-zona"] article.film[data-cinema]').forEach(function (card) {{
-        var match = showAll || selectedCinemas.has(card.getAttribute("data-cinema"));
+      document.querySelectorAll('section[data-section="in-programmazione"] article.film').forEach(function (card) {{
+        var ids = (card.getAttribute("data-cinemas") || "").split(" ").filter(Boolean);
+        var match = showAll || ids.some(function (id) {{ return selectedCinemas.has(id); }});
         card.classList.toggle("hidden-by-filter", !match);
-      }});
-      document.querySelectorAll(".cinema-section[data-cinema]").forEach(function (sec) {{
-        var match = showAll || selectedCinemas.has(sec.getAttribute("data-cinema"));
-        sec.classList.toggle("hidden-by-filter", !match);
+        if (!match) {{ return; }}
+        card.querySelectorAll(".show[data-cinema]").forEach(function (row) {{
+          row.classList.toggle("hidden-by-filter", !showAll && !selectedCinemas.has(row.getAttribute("data-cinema")));
+        }});
+        card.querySelectorAll(".day-group").forEach(function (group) {{
+          var anyVisible = false;
+          group.querySelectorAll(".show").forEach(function (row) {{
+            if (!row.classList.contains("hidden-by-filter")) {{ anyVisible = true; }}
+          }});
+          group.classList.toggle("hidden-by-filter", !anyVisible);
+        }});
       }});
     }}
     document.querySelectorAll(".cinema-filter-btn").forEach(function (btn) {{
@@ -2439,16 +2648,16 @@ def render_page(
     // Drop showtimes whose removal instant (start + runtime + grace,
     // precomputed by the generator in each chip's data-remove-at) has
     // passed on the visitor's Europe/Rome clock, then tidy up what
-    // they leave behind: day rows emptied by the removals, "Oggi in
-    // zona" cards emptied by the removals, and that section's counter.
-    // Runs once, on page load. Rows and cards that never had chips
-    // (unconfirmed listings) are left alone.
+    // they leave behind: cinema rows and day groups emptied by the
+    // removals, film cards whose last showtime is gone (their own
+    // data-remove-at, or a detail left without chips), and the film
+    // section's counter. Runs once, on page load. Rows that never had
+    // chips (unconfirmed listings) are left alone.
     var parts = new Intl.DateTimeFormat("en-GB", {{ timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }}).formatToParts(new Date());
     var v = {{}};
     parts.forEach(function (p) {{ v[p.type] = p.value; }});
     var hh = ("0" + (parseInt(v.hour, 10) % 24)).slice(-2);
     var nowStr = v.year + "-" + v.month + "-" + v.day + "T" + hh + ":" + v.minute;
-    var touchedCards = [];
     document.querySelectorAll(".show").forEach(function (row) {{
       var removed = 0;
       row.querySelectorAll(".time[data-remove-at]").forEach(function (chip) {{
@@ -2457,21 +2666,24 @@ def render_page(
           removed += 1;
         }}
       }});
-      if (!removed) {{ return; }}
-      var card = row.closest("article.film");
-      if (card && touchedCards.indexOf(card) === -1) {{ touchedCards.push(card); }}
-      if (!row.querySelector(".time")) {{ row.remove(); }}
+      if (removed && !row.querySelector(".time")) {{ row.remove(); }}
     }});
-    var oggi = document.querySelector('section[data-section="oggi-in-zona"]');
-    if (oggi) {{
-      touchedCards.forEach(function (card) {{
-        if (oggi.contains(card) && !card.querySelector(".time")) {{
+    document.querySelectorAll(".day-group").forEach(function (group) {{
+      if (!group.querySelector(".show")) {{ group.remove(); }}
+    }});
+    var filmSection = document.querySelector('section[data-section="in-programmazione"]');
+    if (filmSection) {{
+      filmSection.querySelectorAll("article.film").forEach(function (card) {{
+        var removeAt = card.getAttribute("data-remove-at");
+        if (removeAt && removeAt < nowStr) {{ card.remove(); return; }}
+        var detail = card.querySelector("details.showtimes");
+        if (detail && !detail.querySelector(".time") && !detail.querySelector(".badge-unconfirmed")) {{
           card.remove();
         }}
       }});
-      var counter = oggi.querySelector(".count");
+      var counter = filmSection.querySelector(".count");
       if (counter) {{
-        counter.textContent = oggi.querySelectorAll("article.film").length;
+        counter.textContent = filmSection.querySelectorAll("article.film").length;
       }}
     }}
   }})();
@@ -2481,6 +2693,7 @@ def render_page(
     navigator.serviceWorker.register("sw.js").catch(function () {{}});
   }}
   </script>
+{personal_script}
 </body>
 </html>
 """
@@ -2539,6 +2752,16 @@ def write_summary(
             summary.write("\n".join(lines) + "\n")
 
 
+def _read_personal_key() -> str:
+    """Samuele's personal-layer key for local runs (CI passes it as
+    the CINEIBLEO_PERSONAL_KEY secret instead). The .personal-key
+    file is gitignored and the value is never printed or logged."""
+    try:
+        return (ROOT / ".personal-key").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
 def run() -> None:
     api_key = os.environ.get("TMDB_API_KEY", "").strip()
 
@@ -2549,6 +2772,32 @@ def run() -> None:
     films, watched = fetch_watchlist()
     load_tmdb_details(films, cache, api_key)
     cinemas = load_cinemas()
+    # Cinema di Quartiere events (data/eventi-quartiere.json) become
+    # the programme of the "quartiere" pseudo-cinema: one showing per
+    # event, keyed by folded title like every other source, so the
+    # events flow through the same TMDB matching and film-first
+    # rendering; venue/city ride along on each screening and the
+    # free-entry flag becomes the "Ingresso libero" badge.
+    quartiere_meta, quartiere_events = load_quartiere_events(datetime.now(ROME))
+    quartiere_prog: dict[str, dict] = {}
+    for event in quartiere_events:
+        key = fold(event.get("title") or "")
+        if not key:
+            continue
+        venue_label = " · ".join(
+            str(part) for part in [event.get("venue"), event.get("city")] if part
+        )
+        quartiere_prog.setdefault(
+            key, {"title": event.get("title") or "", "screenings": []}
+        )["screenings"].append(
+            {
+                "day": event.get("date") or "",
+                "date": event.get("date") or "",
+                "times": [event.get("time")] if event.get("time") else [],
+                "venue_label": venue_label or None,
+                "free": bool(event.get("free")),
+            }
+        )
     cinema_programmes: list[tuple[dict, dict[str, dict]]] = []
     programme: dict[str, dict] = {}
     source_titles: list[str] = []
@@ -2575,6 +2824,10 @@ def run() -> None:
                 )
             except UpdateError:
                 s_title, c_prog = cinema["nome"], {}
+        elif tipo == "quartiere":
+            # Events prepared above from data/eventi-quartiere.json.
+            s_title = str(quartiere_meta.get("series") or cinema["nome"])
+            c_prog = quartiere_prog
         elif tipo == "nessuna":
             # No machine-readable programme source verified yet: the
             # cinema still gets its section, faithfully empty (the
@@ -2589,9 +2842,20 @@ def run() -> None:
     source_title = " + ".join(source_titles) if source_titles else APP_NAME
     watchlist_keys = {fold(film["title_it"]) for film in films if film.get("title_it")}
     programme_films = load_programme_films(programme, watchlist_keys, cache, api_key, watched)
-    quartiere_meta, quartiere_events = load_quartiere_events(datetime.now(ROME))
-    quartiere_pairs = resolve_quartiere_films(
-        quartiere_events, films, watchlist_keys, cache, api_key, watched
+
+    # Personal layer: only the key's SHA-256 reaches the page (the
+    # client compares the visitor-supplied key against it). CI passes
+    # the key as the CINEIBLEO_PERSONAL_KEY secret; local runs read
+    # the gitignored .personal-key file. No key configured -> the
+    # personal layer is simply disabled in that build.
+    personal_key = (
+        os.environ.get("CINEIBLEO_PERSONAL_KEY", "").strip()
+        or _read_personal_key()
+    )
+    personal_key_hash = (
+        hashlib.sha256(personal_key.encode("utf-8")).hexdigest()
+        if personal_key
+        else ""
     )
 
     old_programme = {}
@@ -2615,6 +2879,15 @@ def run() -> None:
 
     write_pwa_icons()
     (ROOT / "data").mkdir(exist_ok=True)
+    (ROOT / "data" / "personal.json").write_text(
+        json.dumps(
+            personal_payload(films, set(programme), today),
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     (ROOT / "index.html").write_text(
         render_page(
             films,
@@ -2622,7 +2895,8 @@ def run() -> None:
             cinema_programmes,
             today,
             source_title,
-            quartiere={"meta": quartiere_meta, "pairs": quartiere_pairs},
+            quartiere={"meta": quartiere_meta},
+            personal_key_hash=personal_key_hash,
         ),
         encoding="utf-8",
     )

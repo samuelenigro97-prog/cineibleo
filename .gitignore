@@ -1,3 +1,5 @@
 __pycache__/
 *.py[cod]
 .venv/
+# Samuele's personal-layer key for the generated page: never commit it.
+.personal-key
