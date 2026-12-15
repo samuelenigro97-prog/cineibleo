@@ -773,6 +773,182 @@ def load_cinemas() -> list[dict]:
     return [c for c in data if c.get("attivo", True)]
 
 
+QUARTIERE_EVENTS_PATH = ROOT / "data" / "eventi-quartiere.json"
+
+
+def load_quartiere_events(now: datetime) -> tuple[dict, list[dict]]:
+    """One-off community screenings from data/eventi-quartiere.json.
+
+    The file is a small hand/watched-maintained list (series metadata
+    plus one object per event), kept separate from the cinema feeds so
+    new events can be appended without touching the generator. It is an
+    add-on section, so a missing or unreadable file degrades to "no
+    events" instead of taking the whole page down. Events whose
+    screening is over are dropped with the same rule as showtimes:
+    start + runtime + grace when the runtime is known, end of day
+    otherwise.
+    """
+    try:
+        data = json.loads(QUARTIERE_EVENTS_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}, []
+    if not isinstance(data, dict):
+        return {}, []
+    events: list[dict] = []
+    for raw in data.get("events") or []:
+        if not isinstance(raw, dict):
+            continue
+        try:
+            day = date.fromisoformat(str(raw["date"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        runtime = raw.get("runtime_min")
+        if (
+            isinstance(runtime, (int, float))
+            and not isinstance(runtime, bool)
+            and runtime > 0
+        ):
+            if _showtime_expired(day, raw.get("time"), runtime, now):
+                continue
+        elif day < now.date():
+            continue
+        events.append(raw)
+    events.sort(key=lambda e: (str(e.get("date")), str(e.get("time") or "")))
+    return data, events
+
+
+def resolve_quartiere_films(
+    events: list[dict],
+    films: list[dict],
+    watchlist_keys: set[str],
+    cache: dict[str, dict],
+    api_key: str,
+    watched: dict[str, dict],
+) -> list[tuple[dict, dict]]:
+    """Pair every event with a renderable film dict.
+
+    Watchlist titles reuse the Sofa Time film itself (watched/list state
+    and TMDB data included); the rest go through the programme-film
+    pipeline, so posters and watched state resolve exactly like cinema
+    programme titles and fill in at Actions runtime, where the TMDB key
+    lives.
+    """
+    by_title = {
+        fold(film["title_it"]): film for film in films if film.get("title_it")
+    }
+    pending: dict[str, dict] = {}
+    for event in events:
+        key = fold(str(event.get("title") or ""))
+        if key and key not in by_title and key not in watchlist_keys:
+            pending[key] = {"title": str(event["title"])}
+    resolved = {
+        film["programme_key"]: film
+        for film in load_programme_films(
+            pending, watchlist_keys, cache, api_key, watched
+        )
+    }
+    pairs: list[tuple[dict, dict]] = []
+    for event in events:
+        key = fold(str(event.get("title") or ""))
+        film = by_title.get(key) or resolved.get(key)
+        if film is None:
+            film = {
+                "id": f"quartiere-{key}",
+                "tmdb_id": None,
+                "programme_only": True,
+                "sofa_watchlist": False,
+                "sofa_lists": [],
+                "sofa_watched": None,
+                "title_it": str(event.get("title") or ""),
+                "poster_path": None,
+                "overview": "",
+                "runtime": event.get("runtime_min"),
+                "genres": [],
+                "vote_average": None,
+                "year": event.get("year"),
+                "imdb_id": None,
+                "trailer_youtube": None,
+            }
+        pairs.append((event, film))
+    return pairs
+
+
+def render_quartiere_section(
+    meta: dict, pairs: list[tuple[dict, dict]], today: date, now: datetime
+) -> str:
+    """The "Cinema di Quartiere" events section, or "" when it is over.
+
+    Styled after the series' own poster (condensed uppercase headings,
+    red-orange/cyan on near-black) via the scoped .quartiere CSS; the
+    rest of the page keeps its neutral style. Cards are the usual film
+    cards, so the Sofa Time watched/list bands apply unchanged.
+    """
+    if not pairs:
+        return ""
+    cards = []
+    for event, film in pairs:
+        day = date.fromisoformat(str(event["date"]))
+        screening = {
+            "day": WEEKDAY_NAMES_IT[day.weekday()],
+            "date": day.isoformat(),
+            "times": [str(event["time"])] if event.get("time") else [],
+        }
+        detail_parts = [
+            '<p class="q-venue">'
+            + html.escape(str(event.get("venue") or ""))
+            + ' <span class="q-city">· '
+            + html.escape(str(event.get("city") or ""))
+            + "</span></p>",
+            render_screenings(
+                [screening],
+                today,
+                runtime=film.get("runtime") or event.get("runtime_min"),
+                now=now,
+            ),
+        ]
+        if event.get("director"):
+            detail_parts.append(
+                '<p class="q-director">Regia di '
+                + html.escape(str(event["director"]))
+                + "</p>"
+            )
+        if event.get("free"):
+            detail_parts.append(
+                '<div class="badges"><span class="badge q-free">'
+                "Ingresso libero</span></div>"
+            )
+        cards.append(film_card(film, "".join(detail_parts)))
+    intro_bits = []
+    organizer = str(meta.get("organizer") or "").strip()
+    fundraiser = str(meta.get("fundraiser_url") or "").strip()
+    if organizer:
+        intro_bits.append(
+            f"Proiezioni gratuite a cura di {html.escape(organizer)}."
+        )
+    if fundraiser:
+        intro_bits.append(
+            '<a href="'
+            + html.escape(fundraiser, quote=True)
+            + '" target="_blank" rel="noopener">'
+            "Sostieni la raccolta fondi degli organizzatori</a>."
+        )
+    intro = (
+        '<p class="q-intro">' + " ".join(intro_bits) + "</p>" if intro_bits else ""
+    )
+    series = str(meta.get("series") or "Cinema di Quartiere OFF")
+    return (
+        '<section class="collapsible closed quartiere" data-section="quartiere">'
+        '<h2><button type="button" class="section-toggle" aria-expanded="false">'
+        + html.escape(series)
+        + f' <span class="count">{len(cards)}</span>'
+        + '<span class="chevron" aria-hidden="true">▾</span></button></h2>'
+        + '<div class="grid">'
+        + intro
+        + "".join(cards)
+        + "</div></section>"
+    )
+
+
 def fetch_giardino_programme(url: str, today: date) -> tuple[str, dict[str, dict]]:
     req = Request(url, headers={"User-Agent": USER_AGENT})
     try:
@@ -1837,6 +2013,7 @@ def render_page(
     cinema_programmes: list[tuple[dict, dict[str, dict]]],
     today: date,
     source_title: str,
+    quartiere: dict | None = None,
 ) -> str:
     # Build lookup of all films by folded title
     films_by_key: dict[str, tuple[dict, bool]] = {}
@@ -1960,7 +2137,9 @@ def render_page(
                 f'<div class="grid">{"".join(pross_cards)}</div>'
             )
         if not inner_parts:
-            inner_parts.append('<p class="empty">Nessuno spettacolo in programma al momento.</p>')
+            nota = str(cinema.get("nota") or "").strip()
+            empty_text = nota or "Nessuno spettacolo in programma al momento."
+            inner_parts.append(f'<p class="empty">{html.escape(empty_text)}</p>')
 
         cinema_sections_html.append(
             f'<details class="cinema-section" data-cinema="{cid}" style="--cinema-primary:{c1};--cinema-accent:{c2}">'
@@ -1992,6 +2171,15 @@ def render_page(
             f'<div class="grid">{content}</div></section>'
         )
 
+    quartiere_html = ""
+    if quartiere:
+        quartiere_html = render_quartiere_section(
+            quartiere.get("meta") or {},
+            quartiere.get("pairs") or [],
+            today,
+            now_dt,
+        )
+
     today_label = today.strftime("%d/%m/%Y")
     upcoming_cards = [
         film_card(
@@ -2018,8 +2206,15 @@ def render_page(
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101114">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="{APP_NAME}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <title>{APP_NAME}</title>
   <style>
     :root {{ color-scheme: dark; font-family: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif; background: #101114; color: #ffffff; }}
@@ -2106,6 +2301,16 @@ def render_page(
     .sub-head:first-child {{ margin-top: 0; }}
     .sub-head span {{ background: rgba(255,255,255,.1); color: #f8fafc; padding: 2px 8px; border-radius: 999px; font-size: .75rem; }}
     .hidden-by-filter {{ display: none !important; }}
+    .quartiere {{ border-top: 3px solid #E8442E; padding-top: 20px; }}
+    .quartiere .section-toggle {{ font-family: "Oswald", "Space Grotesk", sans-serif; letter-spacing: .04em; }}
+    .quartiere h2 .count {{ background: #E8442E; color: #FFF7ED; }}
+    .quartiere .film {{ border-left: 4px solid #E8442E; }}
+    .q-intro {{ grid-column: 1 / -1; margin: 0; color: rgba(255, 247, 237, .78); line-height: 1.5; }}
+    .q-intro a {{ color: #29ABE2; }}
+    .q-venue {{ margin: 0; font-weight: 700; color: #29ABE2; }}
+    .q-city {{ color: rgba(255, 255, 255, .65); font-weight: 500; }}
+    .q-director {{ margin: 0; color: rgba(255, 255, 255, .62); font-size: .9rem; }}
+    .q-free {{ background: #E8442E; color: #FFF7ED; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }}
     @media (max-width: 480px) {{ body {{ padding-top: 22px; }} section {{ margin-top: 22px; }} .poster {{ width: 92px; min-width: 92px; height: 138px; }} .film.compact .poster {{ width: 52px; min-width: 52px; height: 70px; }} .time {{ font-size: 1.02rem; }} .cinema-body {{ padding: 12px; }} }}
   </style>
 </head>
@@ -2124,6 +2329,7 @@ def render_page(
     <p><span class="legend-plus">+</span> Nessuna etichetta: non è nella tua lista. Tocca il + sulla locandina per aggiungerlo in Sofa Time.</p>
   </div>
   {section("oggi-in-zona", "Oggi in provincia", in_theatre, "Nessuno spettacolo in programma oggi nelle sale attive.")}
+  {quartiere_html}
   <section id="per-sala">
     <div class="section-head">
       <h2>Sale della provincia</h2>
@@ -2270,6 +2476,11 @@ def render_page(
     }}
   }})();
   </script>
+  <script>
+  if ("serviceWorker" in navigator) {{
+    navigator.serviceWorker.register("sw.js").catch(function () {{}});
+  }}
+  </script>
 </body>
 </html>
 """
@@ -2330,6 +2541,11 @@ def run() -> None:
                 )
             except UpdateError:
                 s_title, c_prog = cinema["nome"], {}
+        elif tipo == "nessuna":
+            # No machine-readable programme source verified yet: the
+            # cinema still gets its section, faithfully empty (the
+            # Diana 2 pattern), instead of being skipped entirely.
+            s_title, c_prog = cinema["nome"], {}
         else:
             continue
         source_titles.append(s_title)
@@ -2339,6 +2555,10 @@ def run() -> None:
     source_title = " + ".join(source_titles) if source_titles else APP_NAME
     watchlist_keys = {fold(film["title_it"]) for film in films if film.get("title_it")}
     programme_films = load_programme_films(programme, watchlist_keys, cache, api_key, watched)
+    quartiere_meta, quartiere_events = load_quartiere_events(datetime.now(ROME))
+    quartiere_pairs = resolve_quartiere_films(
+        quartiere_events, films, watchlist_keys, cache, api_key, watched
+    )
 
     old_programme = {}
     if previous_path.exists():
@@ -2361,7 +2581,14 @@ def run() -> None:
 
     (ROOT / "data").mkdir(exist_ok=True)
     (ROOT / "index.html").write_text(
-        render_page(films, programme_films, cinema_programmes, today, source_title),
+        render_page(
+            films,
+            programme_films,
+            cinema_programmes,
+            today,
+            source_title,
+            quartiere={"meta": quartiere_meta, "pairs": quartiere_pairs},
+        ),
         encoding="utf-8",
     )
     cache_path.write_text(
