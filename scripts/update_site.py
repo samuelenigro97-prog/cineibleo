@@ -727,6 +727,22 @@ def fetch_programme() -> tuple[str, list[dict]]:
             except UpdateError as exc:
                 errors.append(str(exc))
         browser.close()
+    # Last resort: ANICA's own Madison page, addressed directly (today
+    # only). The homepage anchor hunts above can never succeed — ANICA
+    # and oraricinema link cinema pages from their city indexes, not
+    # from their homepages — but the Madison cinema page URL is stable,
+    # so use it as a typed source instead of a third scrape attempt.
+    try:
+        label, anica = fetch_appuntamento_programme(
+            "https://www.appuntamentoalcinema.it/sale-cinematografiche/madison-cinemas-ragusa",
+            date.today(),
+            "Madison Cinemas Ragusa (ANICA)",
+        )
+        if anica:
+            return label, list(anica.values())
+        errors.append("ANICA Madison: nessun film in programmazione oggi")
+    except UpdateError as exc:
+        errors.append(str(exc))
     raise UpdateError("Programmazione Madison non disponibile o non interpretabile:\n- " + "\n- ".join(errors))
 
 
@@ -1659,9 +1675,9 @@ def status_band(film: dict) -> str:
             detail += f" · {watched['plays']} visioni"
         if detail:
             label += f'<span class="status-detail">{html.escape(detail)}</span>'
-        return f'<div class="status-band status-seen">{label}</div>'
+        return f'<span class="status-pill status-seen">{label}</span>'
     if film.get("sofa_watchlist"):
-        return '<div class="status-band status-list">★ NELLA TUA LISTA</div>'
+        return '<span class="status-pill status-list">★ NELLA TUA LISTA</span>'
     return ""
 
 
@@ -1691,7 +1707,7 @@ def plot_html(film: dict) -> str:
     return f'<p class="plot">{html.escape(overview)}</p>'
 
 
-def actions_html(film: dict, show_nuvio: bool, show_sofa: bool = True) -> str:
+def actions_html(film: dict, show_nuvio: bool, show_sofa: bool = True, status_pill: str = "") -> str:
     actions = []
     if film.get("trailer_youtube"):
         url = "https://www.youtube.com/watch?v=" + quote(str(film["trailer_youtube"]), safe="")
@@ -1717,6 +1733,8 @@ def actions_html(film: dict, show_nuvio: bool, show_sofa: bool = True) -> str:
             'aria-label="Apri in Sofa Time">'
             f'<img src="{SOFA_ICON_DATA_URI}" alt="Sofa Time" width="22" height="22"></a>'
         )
+    if status_pill:
+        actions.append(status_pill)
     return f'<div class="actions">{"".join(actions)}</div>'
 
 
@@ -1748,7 +1766,7 @@ def film_card(
         poster = (
             f'<div class="poster poster-empty" aria-hidden="true">{initial}</div>'
         )
-    # Status is carried by the band across the top of the card
+    # Status is carried by a pill in the card's actions row
     # (status_band), never by an icon alone. The only mark left on the
     # poster is the "+" add button, shown when the film has NO band
     # (not watched, not in the list): it links the film's Sofa Time
@@ -1803,13 +1821,12 @@ def film_card(
         )
     return (
         f'<article class="{classes}"{runtime_attr}{cinema_attr}>'
-        f"{band}"
         '<div class="film-main">'
         f"{poster_html}"
         '<div class="film-body">'
         f"{cinema_pill}{title_html}"
         f"{meta_html}{badges_html}{detail_html}"
-        f"{plot_html(film)}{actions_html(film, show_nuvio, show_sofa)}"
+        f"{plot_html(film)}{actions_html(film, show_nuvio, show_sofa, band)}"
         "</div></div></article>"
     )
 
@@ -1946,7 +1963,7 @@ def render_page(
             inner_parts.append('<p class="empty">Nessuno spettacolo in programma al momento.</p>')
 
         cinema_sections_html.append(
-            f'<details class="cinema-section" open data-cinema="{cid}" style="--cinema-primary:{c1};--cinema-accent:{c2}">'
+            f'<details class="cinema-section" data-cinema="{cid}" style="--cinema-primary:{c1};--cinema-accent:{c2}">'
             f'<summary class="cinema-summary">'
             f'<span class="cinema-summary-title"><span class="cinema-dot"></span>{cname} <span class="cinema-city">· {ccity}</span></span>'
             f'<span class="cinema-summary-count">{len(in_sala_cards)} in sala · {len(pross_cards)} pross.</span>'
@@ -1968,8 +1985,8 @@ def render_page(
     def section(section_id: str, title: str, entries: list[str], empty: str) -> str:
         content = "\n".join(entries) if entries else f'<p class="empty">{html.escape(empty)}</p>'
         return (
-            f'<section class="collapsible" data-section="{section_id}">'
-            f'<h2><button type="button" class="section-toggle" aria-expanded="true">'
+            f'<section class="collapsible closed" data-section="{section_id}">'
+            f'<h2><button type="button" class="section-toggle" aria-expanded="false">'
             f'{title} <span class="count">{len(entries)}</span>'
             f'<span class="chevron" aria-hidden="true">▾</span></button></h2>'
             f'<div class="grid">{content}</div></section>'
@@ -2023,8 +2040,8 @@ def render_page(
     .film {{ display: flex; flex-direction: column; gap: 10px; border: 1px solid rgba(255, 255, 255, .09); border-radius: 16px; background: #1B1C20; padding: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }}
     .film.in-list {{ border-color: rgba(44, 183, 198, .85); box-shadow: 0 0 0 1px rgba(44, 183, 198, .5), 0 0 26px rgba(44, 183, 198, .2), 0 10px 30px rgba(0, 0, 0, .45); }}
     .film-main {{ display: flex; gap: 12px; }}
-    .status-band, .mini-band {{ font-weight: 800; letter-spacing: .05em; text-transform: uppercase; border-radius: 8px; }}
-    .status-band {{ display: flex; align-items: baseline; gap: 6px; padding: 8px 12px; font-size: .88rem; }}
+    .status-pill, .mini-band {{ font-weight: 800; letter-spacing: .05em; text-transform: uppercase; border-radius: 999px; }}
+    .status-pill {{ display: inline-flex; align-items: baseline; gap: 6px; padding: 9px 14px; font-size: .85rem; }}
     .mini-band {{ display: inline-flex; align-items: center; padding: 4px 10px; font-size: .78rem; flex: none; }}
     .status-seen {{ background: #FFC400; color: #06121E; }}
     .status-list {{ background: #2CB7C6; color: #06121E; }}
@@ -2106,11 +2123,10 @@ def render_page(
     <p><span class="mini-band status-list">★ NELLA TUA LISTA</span> È nella tua watchlist Sofa Time, ancora da vedere.</p>
     <p><span class="legend-plus">+</span> Nessuna etichetta: non è nella tua lista. Tocca il + sulla locandina per aggiungerlo in Sofa Time.</p>
   </div>
-  {section("oggi-in-zona", "Oggi in zona", in_theatre, "Nessuno spettacolo in programma oggi nelle sale attive.")}
+  {section("oggi-in-zona", "Oggi in provincia", in_theatre, "Nessuno spettacolo in programma oggi nelle sale attive.")}
   <section id="per-sala">
     <div class="section-head">
       <h2>Sale della provincia</h2>
-      <span class="count">{len(cinema_sections_html)}</span>
     </div>
     {"".join(cinema_sections_html)}
   </section>
@@ -2162,7 +2178,7 @@ def render_page(
   </script>
   <script>
   (function () {{
-    var KEY = "madison-sections-v1";
+    var KEY = "madison-sections-v2";
     var state = {{}};
     try {{ state = JSON.parse(localStorage.getItem(KEY) || "{{}}") || {{}}; }} catch (e) {{ state = {{}}; }}
     document.querySelectorAll("section.collapsible").forEach(function (sec) {{
@@ -2173,7 +2189,7 @@ def render_page(
         sec.classList.toggle("closed", closed);
         btn.setAttribute("aria-expanded", closed ? "false" : "true");
       }}
-      apply(state[id] === "closed");
+      apply(state[id] !== "open");
       btn.addEventListener("click", function () {{
         var closed = !sec.classList.contains("closed");
         apply(closed);
