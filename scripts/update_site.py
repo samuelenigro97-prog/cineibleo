@@ -915,6 +915,28 @@ def fold(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", ascii_text).strip()
 
 
+def _relative_luminance(hex_color: str) -> float:
+    """WCAG relative luminance of a #RRGGBB colour."""
+    value = hex_color.lstrip("#")
+    channels = [int(value[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+    linear = [
+        c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+        for c in channels
+    ]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _on_color(accent: str) -> str:
+    """Text colour (dark or white) with the best contrast on an accent fill."""
+    try:
+        lum = _relative_luminance(accent)
+    except (ValueError, IndexError):
+        return "#101114"
+    dark_ratio = (lum + 0.05) / (_relative_luminance("#101114") + 0.05)
+    light_ratio = 1.05 / (lum + 0.05)
+    return "#101114" if dark_ratio >= light_ratio else "#FFFFFF"
+
+
 def weekday_name(value: str) -> str | None:
     key = fold(value)
     for short, label in WEEKDAYS.items():
@@ -2802,12 +2824,39 @@ def render_page(
     ordered_city_keys += [
         key for key in present_cities if key not in ordered_city_keys
     ]
+    # City filter colours: each city wears the accent of its first
+    # cinema in programme order (Pozzallo -> Giardino, Modica ->
+    # Aurora). A city only Quartiere events reach (Ispica) has no
+    # cinema of its own, so it falls back to the Quartiere accent;
+    # the "Tutte" chip uses the page red.
+    city_accents: dict[str, str] = {}
+    quartiere_accent: str | None = None
+    for c, _ in cinema_programmes:
+        accent = str(c.get("colore_secondario") or "").strip()
+        if not accent:
+            continue
+        if c.get("tipo_fonte") == "quartiere":
+            quartiere_accent = quartiere_accent or accent
+            continue
+        accent_key = fold(str(c["citta"]))
+        if accent_key and accent_key not in city_accents:
+            city_accents[accent_key] = accent
+    default_accent = quartiere_accent or "#E8442E"
+
+    def chip_style(accent: str) -> str:
+        return (
+            f' style="--city-accent:{html.escape(accent, quote=True)}'
+            f';--city-on:{_on_color(accent)}"'
+        )
+
     city_chips = "".join(
-        '<button type="button" class="cinema-filter-btn" '
-        f'data-filter="{html.escape(key, quote=True)}">'
+        '<button type="button" class="cinema-filter-btn"'
+        + chip_style(city_accents.get(key, default_accent))
+        + f' data-filter="{html.escape(key, quote=True)}">'
         f"{html.escape(present_cities[key])}</button>"
         for key in ordered_city_keys
     )
+    all_chip_style = chip_style("#E8442E")
 
     today_label = today.strftime("%d/%m/%Y")
     personal_script = PERSONAL_SCRIPT_TEMPLATE.replace(
@@ -2912,10 +2961,10 @@ def render_page(
     .btn:hover {{ text-decoration: none; filter: brightness(1.12); }}
     .empty {{ color: rgba(255, 255, 255, .55); margin: 0; }}
     footer {{ border-top: 1px solid rgba(255, 255, 255, .12); padding-top: 16px; color: rgba(255, 255, 255, .45); font-size: .82rem; }}
-    .cinema-filters {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }}
-    .cinema-filter-btn {{ display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.05); color: #e2e8f0; font-family: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; transition: all .15s ease; }}
-    .cinema-filter-btn:hover {{ background: rgba(255,255,255,.12); }}
-    .cinema-filter-btn.active {{ background: var(--btn-accent, #F2F2F4); color: #101114; border-color: transparent; }}
+    .cinema-filters {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; max-width: 600px; }}
+    .cinema-filter-btn {{ display: flex; align-items: center; justify-content: center; padding: 15px 8px; border-radius: 14px; border: 2px solid color-mix(in srgb, var(--city-accent, #F2F2F4) 60%, transparent); background: color-mix(in srgb, var(--city-accent, #F2F2F4) 15%, #141416); color: #F5F5F4; font-family: inherit; font-size: 1rem; font-weight: 700; cursor: pointer; transition: all .15s ease; }}
+    .cinema-filter-btn:hover {{ background: color-mix(in srgb, var(--city-accent, #F2F2F4) 30%, #141416); }}
+    .cinema-filter-btn.active {{ background: var(--city-accent, #F2F2F4); color: var(--city-on, #101114); border-color: transparent; }}
     .cinema-dot {{ width: 8px; height: 8px; border-radius: 50%; background: var(--cinema-accent, #F2F2F4); display: inline-block; flex-shrink: 0; }}
     .hidden-by-filter {{ display: none !important; }}
     .q-free {{ background: #E8442E; color: #FFF7ED; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }}
@@ -2927,7 +2976,7 @@ def render_page(
     <h1>{APP_NAME}</h1>
     <p>I cinema della provincia di Ragusa</p>
     <div class="cinema-filters" role="group" aria-label="Filtra per città">
-      <button type="button" class="cinema-filter-btn active" data-filter="all">Tutte</button>
+      <button type="button" class="cinema-filter-btn active"{all_chip_style} data-filter="all">Tutte</button>
       {city_chips}
     </div>
   </header>
