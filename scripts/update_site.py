@@ -329,6 +329,26 @@ PROGRAMME_TMDB_OVERRIDES = {
     # "Cinemamma" event format: the suffix is the event brand, not part
     # of the title, and search cannot see past it.
     "minions monsters cinemamma": "1315772",
+    # Jesse Eisenberg's "When You Finish Saving the World" (2022),
+    # screened by Cinema di Quartiere under its Italian title. TMDB's
+    # primary release year is 2023 (the US release), not the event
+    # data's 2022 (the Sundance premiere), and the live search never
+    # pinned it down (see the per-attempt isolation in
+    # search_tmdb_result).
+    "quando avrai finito di salvare il mondo": "691422",
+    # Alessandro Genovesi's "La notte delle fragole" (2026), with
+    # Ficarra & Picone (Medusa, in sala dal 26/11/2026).
+    "la notte delle fragole": "1708090",
+    # Toni Trupia's "Il destino dell'ape" (2026): small RS
+    # Productions release the live search kept missing.
+    "il destino dell ape": "1725336",
+    # Aardman's third Shaun feature (2026): TMDB knows it only as
+    # "Shaun the Sheep: The Beast of Mossy Bottom"; the Italian
+    # title's acronym subtitle defeats the variant search.
+    "shaun vita da pecora operazione z u c c a": "1477104",
+    # Ferzan Özpetek's "Nella gioia e nel dolore" (2026): TMDB
+    # displays the film in English as "For Better And For Worse".
+    "nella gioia e nel dolore": "1632174",
 }
 
 # Pollution the cinema programme sticks onto titles: an age-rating
@@ -502,7 +522,9 @@ def search_tmdb_result(
     data has both). Every candidate is scored (see _score_result): an
     exact match wins, preferring one with a poster and a plausible
     year; a non-exact result is only accepted over the
-    _fallback_acceptable bar.
+    _fallback_acceptable bar. Each attempt is isolated: a failed
+    request (rate limit, timeout) skips to the next attempt instead
+    of aborting the search.
     """
     query, year = clean_search_title(title)
     if year is None and isinstance(year_hint, int):
@@ -541,8 +563,18 @@ def search_tmdb_result(
     best_exact: tuple[float, dict] | None = None
     best_fallback: tuple[float, dict] | None = None
     for variant, attempt_year, language in attempts:
-        results = _tmdb_search_results(query=variant, api_key=api_key,
-                                       year=attempt_year, language=language)
+        try:
+            results = _tmdb_search_results(query=variant, api_key=api_key,
+                                           year=attempt_year, language=language)
+        except UpdateError:
+            # One failed request (rate limit, timeout) must not sink
+            # the whole search: the attempts that can still pin the
+            # film down — the original title, the neighbouring
+            # years — come later in the list, and a title resolved
+            # late in the run (the Cinema di Quartiere events are
+            # processed last, after hundreds of TMDB calls) is the
+            # one most likely to meet a transient failure first.
+            continue
         for result in results:
             score, is_exact, overlap = _score_result(result, wanted, bases, year)
             if is_exact:

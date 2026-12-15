@@ -7,7 +7,9 @@ from zoneinfo import ZoneInfo
 ROME = ZoneInfo("Europe/Rome")
 
 from scripts.update_site import (
+    PROGRAMME_TMDB_OVERRIDES,
     UpdateError,
+    _search_and_fetch,
     extract_card_candidates,
     fetch_json,
     fold,
@@ -302,6 +304,40 @@ class TmdbSearchTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result["id"], 777)
 
+    def test_one_failed_attempt_does_not_sink_the_search(self):
+        # Regression: a failed request (rate limit, timeout) on an
+        # early attempt must not abort the whole search — the
+        # attempts that pin the film down (the original title, the
+        # neighbouring years) come later in the list. This is how
+        # "Quando avrai finito di salvare il mondo" lost its poster:
+        # the Quartiere title is resolved last in the run, after
+        # hundreds of TMDB calls, and a single UpdateError used to
+        # discard the year/original-title hints entirely.
+        answers = {
+            "When You Finish Saving the World": [
+                {"id": 691422, "title": "When You Finish Saving the World",
+                 "original_title": "When You Finish Saving the World",
+                 "poster_path": "/wyfstw.jpg",
+                 "release_date": "2023-01-20", "popularity": 9.0},
+            ],
+        }
+        lookup = {fold(query): results for query, results in answers.items()}
+
+        def fake(query, api_key, year=None, language="it-IT"):
+            if fold(query) not in lookup:
+                raise UpdateError("rate limited")
+            return lookup[fold(query)]
+
+        with patch("scripts.update_site._tmdb_search_results", side_effect=fake):
+            result = search_tmdb_result(
+                "Quando avrai finito di salvare il mondo",
+                "key",
+                year_hint=2022,
+                original_title="When You Finish Saving the World",
+            )
+        self.assertIsNotNone(result)
+        self.assertEqual(result["id"], 691422)
+
     def test_weak_fallback_is_rejected(self):
         # A non-exact result sharing few title words is not adopted:
         # a placeholder is more honest than the wrong film's poster.
@@ -317,6 +353,61 @@ class TmdbSearchTests(unittest.TestCase):
             "La notte delle fragole",
         )
         self.assertIsNone(result)
+
+
+class ProgrammeOverrideTests(unittest.TestCase):
+    """The hand-pinned programme titles: keys must be the fold()ed
+    scraped titles exactly as the programme dict carries them, or
+    the override is never consulted."""
+
+    EXPECTED = {
+        "Quando avrai finito di salvare il mondo": "691422",
+        "La notte delle fragole": "1708090",
+        "IL DESTINO DELL'APE": "1725336",
+        "Shaun, vita da pecora - Operazione Z.U.C.C.A.": "1477104",
+        "Nella gioia e nel dolore": "1632174",
+    }
+
+    def test_hand_pinned_titles_are_keyed_by_folded_scraped_title(self):
+        for scraped_title, tmdb_id in self.EXPECTED.items():
+            self.assertEqual(
+                PROGRAMME_TMDB_OVERRIDES.get(fold(scraped_title)),
+                tmdb_id,
+                scraped_title,
+            )
+
+    def test_override_resolves_without_searching(self):
+        details = {
+            "title_it": "La notte delle fragole",
+            "release_date_it": "2026-11-26",
+            "poster_path": "/fragole.jpg",
+            "overview": "Commedia.",
+            "runtime": 92,
+            "genres": ["Commedia"],
+            "vote_average": 5.9,
+            "year": 2026,
+            "imdb_id": None,
+            "trailer_youtube": None,
+        }
+        with patch(
+            "scripts.update_site.search_tmdb_result",
+            side_effect=AssertionError("search must not run for overrides"),
+        ), patch(
+            "scripts.update_site.fetch_tmdb_details", return_value=dict(details)
+        ) as fetch_details:
+            resolved = _search_and_fetch(
+                fold("La notte delle fragole"),
+                {"title": "La notte delle fragole", "screenings": []},
+                {},
+                "key",
+            )
+        self.assertIsNotNone(resolved)
+        tmdb_id, resolved_details = resolved
+        self.assertEqual(tmdb_id, "1708090")
+        self.assertEqual(resolved_details["poster_path"], "/fragole.jpg")
+        fetch_details.assert_called_once_with(
+            "1708090", "La notte delle fragole", "key"
+        )
 
 
 class TmdbAuthenticationTests(unittest.TestCase):
