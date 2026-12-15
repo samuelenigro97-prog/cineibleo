@@ -78,6 +78,37 @@ class UpdateError(RuntimeError):
     pass
 
 
+def normalize_tmdb_key(raw: str) -> str:
+    """Clean a TMDB credential read from the environment.
+
+    A secret pasted into a settings page routinely picks up the
+    decorations of wherever it was copied from — surrounding quotes,
+    a leading "Bearer " copied along with the token — and each of
+    them silently turns a valid credential into a 401 on every call:
+    the decorated value no longer starts with "eyJ", so a v4 token
+    would be sent as a (meaningless) v3 query key. Strip the
+    decorations; never log the value itself.
+    """
+    key = raw.strip()
+    if len(key) >= 2 and key[0] == key[-1] and key[0] in "\"'":
+        key = key[1:-1].strip()
+    if key.lower().startswith("bearer "):
+        key = key[7:].strip()
+    return key
+
+
+def _auth_mode(api_key: str | None) -> str:
+    """How fetch_json will authenticate, for log lines: naming the
+    mode (never the key) makes a 401 self-diagnosing in a run log —
+    "nessuna chiave" and "api_key in query" for a v4 token are
+    different problems with different fixes."""
+    if not api_key:
+        return "nessuna chiave"
+    if api_key.startswith("eyJ"):
+        return "token Bearer"
+    return "api_key in query"
+
+
 def _is_transient_error(exc: Exception) -> bool:
     """Whether a failed request is worth retrying: a rate-limit or
     server answer (429/5xx) and connection trouble are routinely
@@ -110,6 +141,14 @@ def fetch_json(url: str, api_key: str | None = None) -> object:
             safe_url = url.split("?", 1)[0] if api_key else url
             reason = getattr(exc, "reason", None) or getattr(exc, "code", None) or type(exc).__name__
             if attempt == 2 or not _is_transient_error(exc):
+                if isinstance(exc, HTTPError):
+                    # Status + auth mode, never the key: enough to
+                    # tell an absent key from a wrong-type one at a
+                    # glance in the run log.
+                    reason = (
+                        f"HTTP {exc.code} {reason} "
+                        f"(autenticazione TMDB: {_auth_mode(api_key)})"
+                    )
                 raise UpdateError(f"Impossibile leggere {safe_url}: {reason}") from exc
             delay = delays[attempt]
             if isinstance(exc, HTTPError) and exc.code == 429:
@@ -3116,7 +3155,18 @@ def _read_personal_key() -> str:
 
 
 def run() -> None:
-    api_key = os.environ.get("TMDB_API_KEY", "").strip()
+    api_key = normalize_tmdb_key(os.environ.get("TMDB_API_KEY", ""))
+    if not api_key:
+        # Without the key every TMDB call is a 401 and the run would
+        # silently serve the cache alone (search failures degrade in
+        # silence by design): say it once, loudly, so the run log
+        # shows the real problem instead of five mystery placeholders.
+        print(
+            "ATTENZIONE: TMDB_API_KEY non impostata o vuota — in questa "
+            "run nessuna chiamata TMDB puo riuscire: la pagina viene "
+            "generata solo con i dati gia in cache.",
+            file=sys.stderr,
+        )
 
     today = datetime.now(ROME).date()
     cache_path = ROOT / "data" / "tmdb_cache.json"

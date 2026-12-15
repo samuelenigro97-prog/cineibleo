@@ -9,12 +9,14 @@ ROME = ZoneInfo("Europe/Rome")
 from scripts.update_site import (
     PROGRAMME_TMDB_OVERRIDES,
     UpdateError,
+    _auth_mode,
     _search_and_fetch,
     extract_card_candidates,
     fetch_json,
     fold,
     load_programme_films,
     merge_programme,
+    normalize_tmdb_key,
     personal_payload,
     render_page,
     search_tmdb_result,
@@ -606,6 +608,79 @@ class TmdbAuthenticationTests(unittest.TestCase):
         request = mocked.call_args.args[0]
         self.assertNotIn(token, request.full_url)
         self.assertEqual(request.get_header("Authorization"), f"Bearer {token}")
+
+
+class TmdbKeyHandlingTests(unittest.TestCase):
+    """The 2026-12-15 CI failure signature: every TMDB call answered
+    401 and the error printed the FULL url (query included, no
+    api_key parameter) — the tell-tale of a key that reached
+    fetch_json empty. These tests pin the defences: pasted-key
+    decorations are normalised away, and a 401 names the HTTP status
+    and the auth mode (never the key) so the next failure diagnoses
+    itself in the run log."""
+
+    def test_normalize_strips_paste_decorations(self):
+        self.assertEqual(normalize_tmdb_key("  abc123  "), "abc123")
+        self.assertEqual(normalize_tmdb_key('"abc123"'), "abc123")
+        self.assertEqual(normalize_tmdb_key("'abc123'"), "abc123")
+        self.assertEqual(normalize_tmdb_key("Bearer eyJ-token"), "eyJ-token")
+        self.assertEqual(normalize_tmdb_key("bearer eyJ-token"), "eyJ-token")
+        self.assertEqual(normalize_tmdb_key('  "Bearer eyJ-token" '), "eyJ-token")
+        self.assertEqual(normalize_tmdb_key(""), "")
+
+    def test_auth_mode_names(self):
+        self.assertEqual(_auth_mode(""), "nessuna chiave")
+        self.assertEqual(_auth_mode(None), "nessuna chiave")
+        self.assertEqual(_auth_mode("eyJ-token"), "token Bearer")
+        self.assertEqual(_auth_mode("a1b2c3"), "api_key in query")
+
+    def _401(self, url):
+        return HTTPError(url, 401, "Unauthorized", None, None)
+
+    def test_401_without_key_names_mode_and_keeps_query_in_message(self):
+        url = (
+            "https://api.themoviedb.org/3/movie/1477104"
+            "?language=it-IT&append_to_response=videos"
+        )
+        with patch("scripts.update_site.urlopen", side_effect=self._401(url)):
+            with self.assertRaises(UpdateError) as error:
+                fetch_json(url, "")
+        message = str(error.exception)
+        self.assertIn("HTTP 401", message)
+        self.assertIn("nessuna chiave", message)
+        # The exact signature seen in the live run log.
+        self.assertIn("append_to_response=videos", message)
+
+    def test_401_with_v3_key_names_mode_but_never_the_key(self):
+        key = "do-not-log-this-key"
+        url = "https://api.themoviedb.org/3/movie/1?language=it-IT"
+        with patch("scripts.update_site.urlopen", side_effect=self._401(url)):
+            with self.assertRaises(UpdateError) as error:
+                fetch_json(url, key)
+        message = str(error.exception)
+        self.assertIn("HTTP 401", message)
+        self.assertIn("api_key in query", message)
+        self.assertNotIn(key, message)
+
+    def test_decorated_v4_token_authenticates_as_bearer(self):
+        key = normalize_tmdb_key('  "Bearer eyJ-real-token" ')
+        self.assertEqual(_auth_mode(key), "token Bearer")
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def read(self):
+                return b'{"ok": true}'
+
+        with patch("scripts.update_site.urlopen", return_value=Response()) as mocked:
+            fetch_json("https://api.themoviedb.org/3/movie/1", key)
+        request = mocked.call_args.args[0]
+        self.assertEqual(request.get_header("Authorization"), "Bearer eyJ-real-token")
+        self.assertNotIn("eyJ-real-token", request.full_url)
 
 
 if __name__ == "__main__":
