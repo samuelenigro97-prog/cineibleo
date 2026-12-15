@@ -20,20 +20,24 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
+          
       - name: Configura Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          
       - name: Installa dipendenze
         run: |
           python -m pip install -r requirements.txt
           python -m playwright install --with-deps chromium
+          
       - name: Aggiorna pagina
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           CINEIBLEO_PERSONAL_KEY: ${{ secrets.CINEIBLEO_PERSONAL_KEY }}
           GITHUB_STEP_SUMMARY: ${{ github.step_summary }}
         run: python scripts/update_site.py
+        
       - name: Salva pagina e cache
         run: |
           if ! git diff --quiet || [ -n "$(git status --porcelain -- icons)" ]; then
