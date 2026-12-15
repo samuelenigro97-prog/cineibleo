@@ -39,10 +39,10 @@ jobs:
 
       - name: Salva pagina e cache
         run: |
-          if ! git diff --quiet; then
+          if ! git diff --quiet || [ -n "$(git status --porcelain -- icons)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add index.html data/tmdb_cache.json data/previous_programme.json
+            git add index.html data/tmdb_cache.json data/previous_programme.json icons
             git commit -m "Aggiorna dati cinema Madison"
             git push
           fi
