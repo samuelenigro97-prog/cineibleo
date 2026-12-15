@@ -10,9 +10,12 @@ from scripts.update_site import (
     UpdateError,
     extract_card_candidates,
     fetch_json,
+    fold,
     merge_programme,
     personal_payload,
     render_page,
+    search_tmdb_result,
+    title_variants,
 )
 
 
@@ -103,7 +106,12 @@ class PageRenderingTests(unittest.TestCase):
         self.assertIn("Madison", page)
         self.assertIn("18:00", page)
         self.assertIn("19:30", page)
-        self.assertIn('data-cinemas="madison"', page)
+        self.assertIn('data-cities="ragusa"', page)
+        self.assertIn('data-city="ragusa"', page)
+        # By-city filter chips replace the per-cinema ones.
+        self.assertIn('data-filter="all">Tutte</button>', page)
+        self.assertIn('data-filter="ragusa">Ragusa</button>', page)
+        self.assertNotIn('data-filter="madison"', page)
 
     def test_personal_state_is_never_baked_into_the_page(self):
         # Privacy split: even for a film Samuele has watched / listed,
@@ -133,6 +141,182 @@ class PageRenderingTests(unittest.TestCase):
         self.assertNotIn('class="film seen"', page)
         self.assertNotIn('class="film in-list"', page)
         self.assertNotIn("Lista: Preferiti", page)
+
+
+class CityFilterTests(unittest.TestCase):
+    def _page_with_two_cities_and_event(self):
+        madison = {
+            "id": "madison", "nome": "Madison", "citta": "Ragusa",
+            "colore_principale": "#06121E", "colore_secondario": "#2CB7C6",
+            "tipo_fonte": "madison",
+        }
+        giardino = {
+            "id": "giardino", "nome": "Cine Teatro Giardino",
+            "citta": "Pozzallo",
+            "colore_principale": "#1E7A34", "colore_secondario": "#4ADE80",
+            "tipo_fonte": "cinegiardino",
+        }
+        quartiere = {
+            "id": "quartiere", "nome": "Cinema di Quartiere",
+            "citta": "Provincia di Ragusa",
+            "colore_principale": "#3D0E06", "colore_secondario": "#E8442E",
+            "tipo_fonte": "quartiere",
+        }
+        film_a = {"id": "1", "title_it": "Film A", "year": 2026,
+                  "programme_key": "film a"}
+        film_b = {"id": "2", "title_it": "Film B", "year": 2026,
+                  "programme_key": "film b"}
+        prog_madison = {"film a": {"title": "Film A", "screenings": [
+            {"day": "2026-12-12", "times": ["18:00"]}]}}
+        prog_giardino = {"film a": {"title": "Film A", "screenings": [
+            {"day": "2026-12-12", "times": ["21:00"]}]},
+            "film b": {"title": "Film B", "screenings": [
+                {"day": "2026-12-12", "times": ["20:00"]}]}}
+        prog_quartiere = {"film b": {"title": "Film B", "screenings": [
+            {"day": "2026-12-29", "date": "2026-12-29", "times": ["20:30"],
+             "venue_label": "Casa delle associazioni · Ispica",
+             "free": True, "city": "Ispica"}]}}
+        return render_page(
+            [],
+            [film_a, film_b],
+            [(madison, prog_madison), (giardino, prog_giardino),
+             (quartiere, prog_quartiere)],
+            date(2026, 12, 12),
+            "Test",
+            now_dt=datetime(2026, 12, 12, 10, 0, tzinfo=ROME),
+        )
+
+    def test_city_chips_cover_cinema_and_event_cities(self):
+        page = self._page_with_two_cities_and_event()
+        self.assertIn('data-filter="ragusa">Ragusa</button>', page)
+        self.assertIn('data-filter="pozzallo">Pozzallo</button>', page)
+        # Ispica has no cinema of its own: it arrives via the event.
+        self.assertIn('data-filter="ispica">Ispica</button>', page)
+        # The pseudo-cinema's province label is not a filter city.
+        self.assertNotIn('data-filter="provincia di ragusa"', page)
+        # Cards carry every city they play in; rows carry their own.
+        self.assertIn('data-cities="ragusa pozzallo"', page)
+        self.assertIn('data-cities="pozzallo ispica"', page)
+        self.assertIn('data-city="ispica"', page)
+
+    def test_header_has_no_cinema_description_notes(self):
+        piccolo = {
+            "id": "piccolo-moderno", "nome": "Piccolo Moderno",
+            "citta": "Modica",
+            "colore_principale": "#3E2723", "colore_secondario": "#D7A86E",
+            "tipo_fonte": "nessuna",
+            "nota": "Auditorium Pietro Floridia, piazza Matteotti. "
+                    "Programmazione non ancora disponibile.",
+        }
+        page = render_page(
+            [], [], [(piccolo, {})], date(2026, 12, 12), "Test",
+            quartiere={"meta": {"organizer": "ModicAltra",
+                                "fundraiser_url": "https://example.org/fund"}},
+            now_dt=datetime(2026, 12, 12, 10, 0, tzinfo=ROME),
+        )
+        self.assertNotIn("cinema-notes", page)
+        self.assertNotIn("Auditorium Pietro Floridia", page)
+        self.assertNotIn("raccolta fondi", page)
+
+
+class TmdbSearchTests(unittest.TestCase):
+    """The programme-title matching, with the TMDB search faked.
+
+    The fake answers per query string: a query with no entry returns
+    no results, like TMDB does for titles it cannot parse.
+    """
+
+    def _search_with(self, answers, title, **kwargs):
+        # TMDB search is case-insensitive, so the fake keys its
+        # answers by folded query.
+        lookup = {fold(query): results for query, results in answers.items()}
+
+        def fake(query, api_key, year=None, language="it-IT"):
+            return lookup.get(fold(query), [])
+
+        with patch("scripts.update_site._tmdb_search_results", side_effect=fake):
+            return search_tmdb_result(title, "key", **kwargs)
+
+    def test_title_variants_strip_subtitle_and_dots(self):
+        self.assertEqual(
+            title_variants("Shaun, vita da pecora - Operazione Z.U.C.C.A."),
+            [
+                "Shaun, vita da pecora - Operazione Z.U.C.C.A.",
+                "Shaun, vita da pecora",
+                "Shaun, vita da pecora - Operazione ZUCCA",
+            ],
+        )
+
+    def test_subtitle_variant_finds_the_match(self):
+        # The full programme title is unknown to TMDB; the base title
+        # (how tonight's Shaun card lost its poster) finds the film.
+        result = self._search_with(
+            {
+                "Shaun, vita da pecora": [
+                    {"id": 999, "title": "Shaun, vita da pecora",
+                     "original_title": "Shaun the Sheep",
+                     "poster_path": "/shaun.jpg",
+                     "release_date": "2026-01-01", "popularity": 12.0},
+                ],
+            },
+            "Shaun, vita da pecora - Operazione Z.U.C.C.A.",
+        )
+        self.assertIsNotNone(result)
+        self.assertEqual(result["id"], 999)
+
+    def test_exact_match_with_poster_beats_exact_without(self):
+        result = self._search_with(
+            {
+                "Il destino dell'ape": [
+                    {"id": 1, "title": "Il destino dell'ape",
+                     "original_title": "Il destino dell'ape",
+                     "poster_path": None,
+                     "release_date": "2026-03-01", "popularity": 3.0},
+                    {"id": 2, "title": "Il destino dell'ape",
+                     "original_title": "The Bee's Fate",
+                     "poster_path": "/bee.jpg",
+                     "release_date": "2026-03-01", "popularity": 2.0},
+                ],
+            },
+            "IL DESTINO DELL'APE",
+        )
+        self.assertIsNotNone(result)
+        self.assertEqual(result["id"], 2)
+
+    def test_original_title_and_year_hint_find_the_match(self):
+        # Quartiere events carry the original title and year: the
+        # Italian query alone finds nothing, the original title does.
+        result = self._search_with(
+            {
+                "When You Finish Saving the World": [
+                    {"id": 777, "title": "Quando avrai finito di salvare il mondo",
+                     "original_title": "When You Finish Saving the World",
+                     "poster_path": "/wyfstw.jpg",
+                     "release_date": "2022-01-21", "popularity": 9.0},
+                ],
+            },
+            "Quando avrai finito di salvare il mondo",
+            year_hint=2022,
+            original_title="When You Finish Saving the World",
+        )
+        self.assertIsNotNone(result)
+        self.assertEqual(result["id"], 777)
+
+    def test_weak_fallback_is_rejected(self):
+        # A non-exact result sharing few title words is not adopted:
+        # a placeholder is more honest than the wrong film's poster.
+        result = self._search_with(
+            {
+                "La notte delle fragole": [
+                    {"id": 5, "title": "Notte di paura",
+                     "original_title": "Night of Fear",
+                     "poster_path": "/night.jpg",
+                     "release_date": "2026-01-01", "popularity": 40.0},
+                ],
+            },
+            "La notte delle fragole",
+        )
+        self.assertIsNone(result)
 
 
 class TmdbAuthenticationTests(unittest.TestCase):

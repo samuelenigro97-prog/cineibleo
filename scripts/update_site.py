@@ -357,9 +357,14 @@ def clean_search_title(raw_title: str) -> tuple[str, int | None]:
 
 
 def _tmdb_search_results(
-    query: str, api_key: str, year: int | None = None
+    query: str,
+    api_key: str,
+    year: int | None = None,
+    language: str | None = "it-IT",
 ) -> list[dict]:
-    url = f"{TMDB_SEARCH}?query={quote(query)}&language=it-IT&include_adult=false"
+    url = f"{TMDB_SEARCH}?query={quote(query)}&include_adult=false"
+    if language:
+        url += f"&language={language}"
     if year:
         url += f"&year={year}"
     payload = fetch_json(url, api_key)
@@ -372,36 +377,235 @@ def _tmdb_search_results(
     ]
 
 
-def search_tmdb_id(title: str, api_key: str) -> str | None:
-    """Best TMDB id for a cinema-programme title, or None.
+# A subtitle hangs off the main title after ":" or a spaced dash
+# ("Shaun, vita da pecora - Operazione Z.U.C.C.A.", "Film: Il seguito").
+SUBTITLE_SPLIT_RE = re.compile(r"\s*:\s*|\s+[-–—]\s+")
 
-    The Madison programme lists titles as the cinema shows them, ratings
-    and year included; the search uses the cleaned title and tries, in
-    order, its release year, no year, and the neighbouring years.
-    Prefer an exact folded match on the Italian or original title, else
-    the first result of the earliest attempt that found anything (TMDB
-    search is relevance-ranked).
+
+def title_variants(query: str) -> list[str]:
+    """Searchable variants of a cleaned programme title, best first.
+
+    The full title leads. Then the title without its subtitle (the part
+    after ":" or " - ": programmes append event brands and episode tags
+    TMDB does not know, and a long query can make TMDB return nothing
+    at all), then the full title with acronym dots removed
+    ("Z.U.C.C.A." -> "ZUCCA", the spelling TMDB uses), then the
+    subtitle-less title without dots.
+    """
+    variants: list[str] = []
+
+    def add(candidate: str) -> None:
+        candidate = re.sub(r"\s+", " ", candidate).strip(" -–—·")
+        if candidate and candidate not in variants and len(fold(candidate)) >= 3:
+            variants.append(candidate)
+
+    add(query)
+    base = SUBTITLE_SPLIT_RE.split(query, maxsplit=1)[0]
+    add(base)
+    add(query.replace(".", ""))
+    add(base.replace(".", ""))
+    return variants
+
+
+def _result_year(result: dict) -> int | None:
+    raw = str(result.get("release_date") or "")[:4]
+    return int(raw) if raw.isdigit() else None
+
+
+def _score_result(
+    result: dict,
+    wanted: set[str],
+    bases: set[str],
+    year: int | None,
+) -> tuple[float, bool, float]:
+    """Score one TMDB search result against the programme title.
+
+    ``wanted`` holds the folded full titles (Italian programme title,
+    plus the original title when the source provides one) and ``bases``
+    their folded subtitle-less variants. An exact title match (Italian
+    or original) dominates; a poster and a plausible year then break
+    ties towards the record that can actually dress a card. Returns
+    (score, is_exact, token_overlap).
+    """
+    titles = {
+        fold(str(result.get("title") or "")),
+        fold(str(result.get("original_title") or "")),
+    }
+    titles.discard("")
+    exact = bool(titles & wanted)
+    base_exact = bool(titles & bases)
+    overlap = 0.0
+    for candidate in titles:
+        tokens = set(candidate.split())
+        for reference in wanted | bases:
+            reference_tokens = set(reference.split())
+            if tokens and reference_tokens:
+                overlap = max(
+                    overlap,
+                    len(tokens & reference_tokens) / len(reference_tokens),
+                )
+    score = 0.0
+    if exact:
+        score += 100.0
+    elif base_exact:
+        score += 70.0
+    score += 30.0 * overlap
+    if result.get("poster_path"):
+        score += 20.0
+    result_year = _result_year(result)
+    if year and result_year:
+        diff = abs(result_year - year)
+        if diff == 0:
+            score += 15.0
+        elif diff == 1:
+            score += 8.0
+        elif diff > 5:
+            score -= 30.0
+    popularity = result.get("popularity")
+    if isinstance(popularity, (int, float)):
+        score += min(float(popularity), 100.0) * 0.05
+    return score, exact or base_exact, overlap
+
+
+def _fallback_acceptable(
+    result: dict, overlap: float, year: int | None
+) -> bool:
+    """Bar for a non-exact match: it must be able to dress the card
+    (poster present), share most of the title's words, and — when the
+    programme year is known — come from a nearby year. Anything weaker
+    is more likely a different film than the right one."""
+    if not result.get("poster_path"):
+        return False
+    if overlap < 0.5:
+        return False
+    result_year = _result_year(result)
+    if year and result_year and abs(result_year - year) > 3:
+        return False
+    return True
+
+
+def search_tmdb_result(
+    title: str,
+    api_key: str,
+    year_hint: int | None = None,
+    original_title: str | None = None,
+) -> dict | None:
+    """Best TMDB search result for a cinema-programme title, or None.
+
+    Programmes list titles as the cinema shows them, ratings and year
+    included; the search works on the cleaned title and tries every
+    title variant (full, subtitle-less, acronym dots removed) against
+    the release year, no year and the neighbouring years, first in
+    Italian, then — for the full titles — without a language filter,
+    so original titles match too. ``year_hint``/``original_title`` are
+    extra knowledge some sources carry (the Cinema di Quartiere event
+    data has both). Every candidate is scored (see _score_result): an
+    exact match wins, preferring one with a poster and a plausible
+    year; a non-exact result is only accepted over the
+    _fallback_acceptable bar.
     """
     query, year = clean_search_title(title)
+    if year is None and isinstance(year_hint, int):
+        year = year_hint
     if not query:
         return None
-    attempts: list[int | None] = [year, None] if year else [None]
+    variants = title_variants(query)
+    wanted = {fold(query)}
+    bases = {fold(variant) for variant in variants[1:]}
+    original_variant: str | None = None
+    if original_title:
+        original_query, original_year = clean_search_title(original_title)
+        if original_query and fold(original_query) != fold(query):
+            original_variant = original_query
+            variants.append(original_query)
+            wanted.add(fold(original_query))
+            bases.update(
+                fold(variant) for variant in title_variants(original_query)[1:]
+            )
+            if year is None and original_year:
+                year = original_year
+    years: list[int | None] = [year, None] if year else [None]
     if year:
-        attempts += [year - 1, year + 1]
-    wanted = fold(query)
-    fallback: str | None = None
-    for attempt_year in attempts:
-        results = _tmdb_search_results(query, api_key, attempt_year)
-        if not results:
-            continue
+        years += [year - 1, year + 1]
+    attempts: list[tuple[str, int | None, str | None]] = [
+        (variant, attempt_year, "it-IT")
+        for variant in variants
+        for attempt_year in years
+    ]
+    no_language_variants = [query] + ([original_variant] if original_variant else [])
+    attempts += [
+        (variant, attempt_year, None)
+        for variant in no_language_variants
+        for attempt_year in ([year, None] if year else [None])
+    ]
+    best_exact: tuple[float, dict] | None = None
+    best_fallback: tuple[float, dict] | None = None
+    for variant, attempt_year, language in attempts:
+        results = _tmdb_search_results(query=variant, api_key=api_key,
+                                       year=attempt_year, language=language)
         for result in results:
-            if fold(str(result.get("title") or "")) == wanted or fold(
-                str(result.get("original_title") or "")
-            ) == wanted:
-                return str(result["id"])
-        if fallback is None:
-            fallback = str(results[0]["id"])
-    return fallback
+            score, is_exact, overlap = _score_result(result, wanted, bases, year)
+            if is_exact:
+                if best_exact is None or score > best_exact[0]:
+                    best_exact = (score, result)
+            elif _fallback_acceptable(result, overlap, year):
+                if best_fallback is None or score > best_fallback[0]:
+                    best_fallback = (score, result)
+        if best_exact is not None:
+            # An exact match with a poster and a plausible year cannot
+            # be beaten by a later attempt: stop searching.
+            exact_result = best_exact[1]
+            exact_year = _result_year(exact_result)
+            if exact_result.get("poster_path") and (
+                not year or not exact_year or abs(exact_year - year) <= 1
+            ):
+                break
+    if best_exact is not None:
+        return best_exact[1]
+    return best_fallback[1] if best_fallback is not None else None
+
+
+def search_tmdb_id(
+    title: str,
+    api_key: str,
+    year_hint: int | None = None,
+    original_title: str | None = None,
+) -> str | None:
+    """Best TMDB id for a cinema-programme title, or None."""
+    result = search_tmdb_result(
+        title, api_key, year_hint=year_hint, original_title=original_title
+    )
+    return str(result["id"]) if result else None
+
+
+def details_from_search_result(result: dict, fallback_title: str) -> dict:
+    """Cache-shaped detail record built from a search result alone.
+
+    Used when the detail lookup fails after a successful search: the
+    card still gets the poster, year, plot and vote the search already
+    returned, instead of dropping the match and showing a bare
+    placeholder.
+    """
+    release_year = str(result.get("release_date") or "")[:4]
+    vote = result.get("vote_average")
+    return {
+        "title_it": str(
+            result.get("title") or result.get("original_title") or fallback_title
+        ),
+        "release_date_it": None,
+        "poster_path": result.get("poster_path") or None,
+        "overview": str(result.get("overview") or "").strip(),
+        "runtime": None,
+        "genres": [],
+        "vote_average": (
+            round(float(vote), 1)
+            if isinstance(vote, (int, float)) and vote
+            else None
+        ),
+        "year": int(release_year) if release_year.isdigit() else None,
+        "imdb_id": None,
+        "trailer_youtube": None,
+    }
 
 
 def _cache_complete(entry: object) -> bool:
@@ -411,6 +615,93 @@ def _cache_complete(entry: object) -> bool:
         and "release_date_it" in entry
         and all(field in entry for field in CACHE_FIELDS)
     )
+
+
+def _search_and_fetch(
+    key: str,
+    item: dict,
+    cache: dict[str, dict],
+    api_key: str,
+) -> tuple[str, dict] | None:
+    """Search TMDB for one programme title and load its details.
+
+    Returns (tmdb_id, details), or None when nothing acceptable is
+    found. A detail lookup that fails after a successful search
+    degrades to the search result itself (poster, year, plot) instead
+    of dropping the match. Successful resolutions are cached with
+    ``matched_title`` like any other match.
+    """
+    title = item["title"]
+    try:
+        tmdb_id = PROGRAMME_TMDB_OVERRIDES.get(key)
+        result: dict | None = None
+        if not tmdb_id:
+            result = search_tmdb_result(
+                title,
+                api_key,
+                year_hint=item.get("year_hint"),
+                original_title=item.get("original_title"),
+            )
+            if result:
+                tmdb_id = str(result["id"])
+        if not tmdb_id:
+            return None
+        cached_entry = cache.get(tmdb_id)
+        if _cache_complete(cached_entry) and (
+            cached_entry.get("poster_path")
+            or not result
+            or not result.get("poster_path")
+        ):
+            details = dict(cached_entry)
+        else:
+            try:
+                details = fetch_tmdb_details(tmdb_id, title, api_key)
+            except UpdateError:
+                if result is None:
+                    raise
+                details = details_from_search_result(result, title)
+        details["matched_title"] = title
+        cache[tmdb_id] = details
+        time.sleep(0.05)
+        return tmdb_id, details
+    except UpdateError:
+        return None
+
+
+def _resolve_programme_film(
+    key: str,
+    item: dict,
+    by_scraped: dict[str, tuple[str, dict]],
+    cache: dict[str, dict],
+    api_key: str,
+) -> tuple[str | None, dict | None]:
+    """TMDB id + details for one programme title.
+
+    A title already matched in the cache keeps its match — unless the
+    cached record has no poster: then the search gets one more chance
+    to find a record that can actually dress the card, and the new
+    match is adopted only if it brings a poster with it.
+    """
+    title = item["title"]
+    found = by_scraped.get(key)
+    if found:
+        tmdb_id, cached_entry = found
+        if _cache_complete(cached_entry):
+            if cached_entry.get("poster_path"):
+                return tmdb_id, cached_entry
+            retry = _search_and_fetch(key, item, cache, api_key)
+            if retry is not None and retry[1].get("poster_path"):
+                return retry
+            return tmdb_id, cached_entry
+        try:
+            details = fetch_tmdb_details(tmdb_id, title, api_key)
+            details["matched_title"] = title
+            cache[tmdb_id] = details
+            time.sleep(0.05)
+            return tmdb_id, details
+        except UpdateError:
+            return tmdb_id, cached_entry
+    return _search_and_fetch(key, item, cache, api_key) or (None, None)
 
 
 def load_programme_films(
@@ -443,39 +734,9 @@ def load_programme_films(
         if key in watchlist_keys:
             continue
         title = item["title"]
-        tmdb_id: str | None = None
-        details: dict | None = None
-        found = by_scraped.get(key)
-        if found:
-            tmdb_id, cached_entry = found
-            if _cache_complete(cached_entry):
-                details = cached_entry
-            else:
-                try:
-                    details = fetch_tmdb_details(tmdb_id, title, api_key)
-                    details["matched_title"] = title
-                    cache[tmdb_id] = details
-                    time.sleep(0.05)
-                except UpdateError:
-                    details = cached_entry
-        else:
-            try:
-                tmdb_id = PROGRAMME_TMDB_OVERRIDES.get(key) or search_tmdb_id(
-                    title, api_key
-                )
-                if tmdb_id:
-                    cached_entry = cache.get(tmdb_id)
-                    if _cache_complete(cached_entry):
-                        details = cached_entry
-                    else:
-                        details = fetch_tmdb_details(tmdb_id, title, api_key)
-                    details = dict(details)
-                    details["matched_title"] = title
-                    cache[tmdb_id] = details
-                    time.sleep(0.05)
-            except UpdateError:
-                tmdb_id = None
-                details = None
+        tmdb_id, details = _resolve_programme_film(
+            key, item, by_scraped, cache, api_key
+        )
         details = details or {}
         films.append(
             {
@@ -1686,7 +1947,7 @@ def film_card(
     show_nuvio: bool = False,
     in_sala: bool = False,
     cinema: dict | None = None,
-    cinema_ids: list[str] | None = None,
+    city_keys: list[str] | None = None,
     remove_at: str | None = None,
 ) -> str:
     title = html.escape(film["title_it"])
@@ -1765,10 +2026,10 @@ def film_card(
         else ""
     )
     cinemas_attr = ""
-    if cinema_ids:
+    if city_keys:
         cinemas_attr = (
-            ' data-cinemas="'
-            + html.escape(" ".join(cinema_ids), quote=True)
+            ' data-cities="'
+            + html.escape(" ".join(city_keys), quote=True)
             + '"'
         )
     remove_attr = (
@@ -1841,9 +2102,11 @@ def build_film_schedule(
     Past dates and expired showtimes (the generator's expiry rule)
     are dropped. Returns None when nothing remains; otherwise a dict
     with the day groups plus the aggregates the card and the sort need:
-    ``days`` [(date, [(cinema, chips_html, unconfirmed, venue, free),
-    ...]), ...] (venue/free are per-screening extras used by the
-    Cinema di Quartiere events),
+    ``days`` [(date, [(cinema, chips_html, unconfirmed, venue, free,
+    city), ...]), ...] (venue/free are per-screening extras used by
+    the Cinema di Quartiere events; city is the screening's own city
+    when the source gives one — Quartiere events — else the cinema's
+    city, and feeds the by-city page filter),
     ``has_today``, ``next_dt`` (earliest remaining start, or None when
     only unconfirmed listings remain), ``last_remove_at`` (when the
     film's last chip leaves the page) and ``any_unconfirmed``.
@@ -1891,13 +2154,14 @@ def build_film_schedule(
                     last_remove_at = remove_at
             venue_label = screening.get("venue_label")
             free = bool(screening.get("free"))
+            city = screening.get("city") or cinema["citta"]
             if chips:
                 by_date.setdefault(day_date, []).append(
-                    (cinema, chips, False, venue_label, free)
+                    (cinema, chips, False, venue_label, free, city)
                 )
             elif unconfirmed and not screening["times"] and day_date == today:
                 by_date.setdefault(day_date, []).append(
-                    (cinema, [], True, venue_label, free)
+                    (cinema, [], True, venue_label, free, city)
                 )
                 any_unconfirmed = True
     if not by_date:
@@ -1918,8 +2182,13 @@ def render_film_schedule(schedule: dict, today: date) -> str:
     parts = []
     for day_date, rows in schedule["days"]:
         row_html = []
-        for cinema, chips, unconfirmed, venue_label, free in rows:
+        for cinema, chips, unconfirmed, venue_label, free, city in rows:
             cid = html.escape(cinema["id"], quote=True)
+            city_attr = (
+                f' data-city="{html.escape(fold(str(city)), quote=True)}"'
+                if city
+                else ""
+            )
             c_primary = html.escape(cinema["colore_principale"], quote=True)
             c_accent = html.escape(cinema["colore_secondario"], quote=True)
             name = (
@@ -1945,14 +2214,14 @@ def render_film_schedule(schedule: dict, today: date) -> str:
             if unconfirmed:
                 row_html.append(
                     f'<div class="show" data-date="{day_date.isoformat()}" '
-                    f'data-cinema="{cid}"{style}>{name}{extras}'
+                    f'data-cinema="{cid}"{city_attr}{style}>{name}{extras}'
                     '<span class="badge badge-unconfirmed">'
                     "Orari da confermare</span></div>"
                 )
             else:
                 row_html.append(
                     f'<div class="show" data-date="{day_date.isoformat()}" '
-                    f'data-cinema="{cid}"{style}>{name}{extras}'
+                    f'data-cinema="{cid}"{city_attr}{style}>{name}{extras}'
                     f'<span class="show-times">{"".join(chips)}</span></div>'
                 )
         parts.append(
@@ -2311,12 +2580,19 @@ def render_page(
     film_entries.sort(key=lambda entry: entry[0])
 
     film_cards: list[str] = []
+    # Folded city key -> display name, for every city that ends up
+    # with at least one showing on a rendered card: the by-city
+    # filter chips are built from exactly this set.
+    present_cities: dict[str, str] = {}
     for _, film, schedule in film_entries:
-        cinema_ids: list[str] = []
+        city_keys: list[str] = []
         for _, rows in schedule["days"]:
-            for cinema, _chips, _unconf, _venue, _free in rows:
-                if cinema["id"] not in cinema_ids:
-                    cinema_ids.append(cinema["id"])
+            for cinema, _chips, _unconf, _venue, _free, row_city in rows:
+                display_city = str(row_city or cinema["citta"])
+                city_key = fold(display_city)
+                if city_key and city_key not in city_keys:
+                    city_keys.append(city_key)
+                    present_cities.setdefault(city_key, display_city)
         if schedule["next_dt"] is not None:
             next_label = (
                 day_label(schedule["next_dt"].date(), today)
@@ -2348,7 +2624,7 @@ def render_page(
                 film,
                 detail,
                 in_sala=schedule["has_today"],
-                cinema_ids=cinema_ids,
+                city_keys=city_keys,
                 remove_at=remove_at,
             )
         )
@@ -2363,48 +2639,29 @@ def render_page(
             f'<div class="grid">{content}</div></section>'
         )
 
-    # Public notes next to the filters: cinemas without a readable
-    # programme source keep theirs (they exist, they just contribute
-    # no films yet), and the Cinema di Quartiere note carries the
-    # series blurb plus the organizers' fundraiser link, now that the
-    # events live inside the film list instead of a dedicated section.
-    quartiere_meta = (quartiere or {}).get("meta") or {}
-    note_parts: list[str] = []
+    # By-city filter chips: one per city with at least one showing on
+    # a rendered card, ordered by the cinemas' own order first (the
+    # province's main cities), then any extra city only the Quartiere
+    # events bring in (e.g. Ispica), in first-appearance order. The
+    # header stays minimal on purpose: title, subtitle, these chips —
+    # the old per-cinema descriptive notes under the filters are gone.
+    city_order: list[str] = []
     for c, _ in cinema_programmes:
-        accent = html.escape(c["colore_secondario"], quote=True)
-        head = (
-            f'<span class="cinema-dot" style="background:{accent}"></span>'
-            f'<strong>{html.escape(c["nome"])} · {html.escape(c["citta"])}</strong>'
-        )
-        if c.get("tipo_fonte") == "nessuna" and str(c.get("nota") or "").strip():
-            note_parts.append(
-                f'<p class="cinema-note">{head} — '
-                f'{html.escape(str(c["nota"]))}</p>'
-            )
-        elif c.get("tipo_fonte") == "quartiere":
-            bits = []
-            organizer = str(quartiere_meta.get("organizer") or "").strip()
-            fundraiser = str(quartiere_meta.get("fundraiser_url") or "").strip()
-            if organizer:
-                bits.append(
-                    f"Proiezioni gratuite a cura di {html.escape(organizer)}."
-                )
-            if fundraiser:
-                bits.append(
-                    '<a href="'
-                    + html.escape(fundraiser, quote=True)
-                    + '" target="_blank" rel="noopener">'
-                    "Sostieni la raccolta fondi degli organizzatori</a>."
-                )
-            if bits:
-                note_parts.append(
-                    f'<p class="cinema-note">{head} — ' + " ".join(bits) + "</p>"
-                )
-    cinema_notes = ""
-    if note_parts:
-        cinema_notes = (
-            '<div class="cinema-notes">' + "".join(note_parts) + "</div>"
-        )
+        if c.get("tipo_fonte") == "quartiere":
+            continue
+        city_key = fold(str(c["citta"]))
+        if city_key and city_key not in city_order:
+            city_order.append(city_key)
+    ordered_city_keys = [key for key in city_order if key in present_cities]
+    ordered_city_keys += [
+        key for key in present_cities if key not in ordered_city_keys
+    ]
+    city_chips = "".join(
+        '<button type="button" class="cinema-filter-btn" '
+        f'data-filter="{html.escape(key, quote=True)}">'
+        f"{html.escape(present_cities[key])}</button>"
+        for key in ordered_city_keys
+    )
 
     today_label = today.strftime("%d/%m/%Y")
     personal_script = PERSONAL_SCRIPT_TEMPLATE.replace(
@@ -2496,10 +2753,6 @@ def render_page(
     details.showtimes .chevron {{ margin-left: 0; }}
     details.showtimes[open ] .chevron {{ transform: rotate(180deg); }}
     .showtimes-body {{ padding-top: 8px; }}
-    .cinema-notes {{ margin-top: 14px; display: grid; gap: 8px; }}
-    .cinema-note {{ margin: 0; display: flex; gap: 8px; align-items: baseline; color: rgba(250, 245, 236, .75); font-size: .9rem; line-height: 1.45; }}
-    .cinema-note .cinema-dot {{ flex: none; position: relative; top: -1px; }}
-    .cinema-note a {{ color: #29ABE2; font-weight: 700; }}
     .personal-only {{ display: none; }}
     .personal-only.on {{ display: block; }}
     .release {{ color: #EDEDEF; font-weight: 700; margin: 0 0 6px; font-size: 1rem; }}
@@ -2527,11 +2780,10 @@ def render_page(
   <header>
     <h1>{APP_NAME}</h1>
     <p>I cinema della provincia di Ragusa</p>
-    <div class="cinema-filters" role="group" aria-label="Filtra per sala">
-      <button type="button" class="cinema-filter-btn active" data-filter="all">Tutte le sale</button>
-      {"".join(f'<button type="button" class="cinema-filter-btn" data-filter="{html.escape(c["id"], quote=True)}" style="--btn-accent:{html.escape(c["colore_secondario"], quote=True)}"><span class="cinema-dot" style="background:{html.escape(c["colore_secondario"], quote=True)}"></span>{html.escape(c["nome"])} · {html.escape(c["citta"])}</button>' for c, _ in cinema_programmes)}
+    <div class="cinema-filters" role="group" aria-label="Filtra per città">
+      <button type="button" class="cinema-filter-btn active" data-filter="all">Tutte</button>
+      {city_chips}
     </div>
-    {cinema_notes}
   </header>
   <div class="legend personal-only" aria-label="Legenda degli stati" hidden>
     <p><span class="mini-band status-seen">✓ GIÀ VISTO</span> Film che hai già visto: la locandina è attenuata, è già fatto.</p>
@@ -2605,20 +2857,20 @@ def render_page(
       }});
     }});
   }})();
-    var selectedCinemas = new Set();
-    function applyCinemaFilter() {{
-      var showAll = selectedCinemas.size === 0;
+    var selectedCities = new Set();
+    function applyCityFilter() {{
+      var showAll = selectedCities.size === 0;
       document.querySelectorAll(".cinema-filter-btn").forEach(function (b) {{
         var f = b.getAttribute("data-filter");
-        b.classList.toggle("active", f === "all" ? showAll : selectedCinemas.has(f));
+        b.classList.toggle("active", f === "all" ? showAll : selectedCities.has(f));
       }});
       document.querySelectorAll('section[data-section="in-programmazione"] article.film').forEach(function (card) {{
-        var ids = (card.getAttribute("data-cinemas") || "").split(" ").filter(Boolean);
-        var match = showAll || ids.some(function (id) {{ return selectedCinemas.has(id); }});
+        var cities = (card.getAttribute("data-cities") || "").split(" ").filter(Boolean);
+        var match = showAll || cities.some(function (city) {{ return selectedCities.has(city); }});
         card.classList.toggle("hidden-by-filter", !match);
         if (!match) {{ return; }}
-        card.querySelectorAll(".show[data-cinema]").forEach(function (row) {{
-          row.classList.toggle("hidden-by-filter", !showAll && !selectedCinemas.has(row.getAttribute("data-cinema")));
+        card.querySelectorAll(".show[data-city]").forEach(function (row) {{
+          row.classList.toggle("hidden-by-filter", !showAll && !selectedCities.has(row.getAttribute("data-city")));
         }});
         card.querySelectorAll(".day-group").forEach(function (group) {{
           var anyVisible = false;
@@ -2633,13 +2885,13 @@ def render_page(
       btn.addEventListener("click", function () {{
         var target = btn.getAttribute("data-filter");
         if (target === "all") {{
-          selectedCinemas.clear();
-        }} else if (selectedCinemas.has(target)) {{
-          selectedCinemas.delete(target);
+          selectedCities.clear();
+        }} else if (selectedCities.has(target)) {{
+          selectedCities.delete(target);
         }} else {{
-          selectedCinemas.add(target);
+          selectedCities.add(target);
         }}
-        applyCinemaFilter();
+        applyCityFilter();
       }});
     }});
   </script>
@@ -2787,15 +3039,28 @@ def run() -> None:
         venue_label = " · ".join(
             str(part) for part in [event.get("venue"), event.get("city")] if part
         )
-        quartiere_prog.setdefault(
+        entry = quartiere_prog.setdefault(
             key, {"title": event.get("title") or "", "screenings": []}
-        )["screenings"].append(
+        )
+        # The event data knows the film's year and original title:
+        # carry both into the programme item, where the TMDB matching
+        # uses them as search hints (the Italian title alone may not
+        # be how TMDB spells it).
+        if isinstance(event.get("year"), int) and "year_hint" not in entry:
+            entry["year_hint"] = event["year"]
+        if event.get("original_title") and "original_title" not in entry:
+            entry["original_title"] = event["original_title"]
+        entry["screenings"].append(
             {
                 "day": event.get("date") or "",
                 "date": event.get("date") or "",
                 "times": [event.get("time")] if event.get("time") else [],
                 "venue_label": venue_label or None,
                 "free": bool(event.get("free")),
+                # The event's own city, kept structured (not just in
+                # the venue label) for the by-city page filter: the
+                # quartiere pseudo-cinema spans several cities.
+                "city": event.get("city") or None,
             }
         )
     cinema_programmes: list[tuple[dict, dict[str, dict]]] = []
