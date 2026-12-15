@@ -429,6 +429,12 @@ PROGRAMME_TMDB_OVERRIDES = {
     # Ferzan Özpetek's "Nella gioia e nel dolore" (2026): TMDB
     # displays the film in English as "For Better And For Worse".
     "nella gioia e nel dolore": "1632174",
+    # Nanni Moretti's "Succederà questa notte" (2026), from Eshkol
+    # Nevo's "Legami": the film reached TMDB only on 2026-12-03 and
+    # entered the programme while the TMDB key was dead, so it
+    # rendered as a bare placeholder until the fixed key let the
+    # search resolve it; pinned to the id that search settled on.
+    "succedera questa notte": "1499546",
 }
 
 # Pollution the cinema programme sticks onto titles: an age-rating
