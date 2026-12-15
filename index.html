@@ -97,10 +97,10 @@
     .btn:hover { text-decoration: none; filter: brightness(1.12); }
     .empty { color: rgba(255, 255, 255, .55); margin: 0; }
     footer { border-top: 1px solid rgba(255, 255, 255, .12); padding-top: 16px; color: rgba(255, 255, 255, .45); font-size: .82rem; }
-    .cinema-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-    .cinema-filter-btn { display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.05); color: #e2e8f0; font-family: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; transition: all .15s ease; }
-    .cinema-filter-btn:hover { background: rgba(255,255,255,.12); }
-    .cinema-filter-btn.active { background: var(--btn-accent, #F2F2F4); color: #101114; border-color: transparent; }
+    .cinema-filters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; max-width: 600px; }
+    .cinema-filter-btn { display: flex; align-items: center; justify-content: center; padding: 15px 8px; border-radius: 14px; border: 2px solid color-mix(in srgb, var(--city-accent, #F2F2F4) 60%, transparent); background: color-mix(in srgb, var(--city-accent, #F2F2F4) 15%, #141416); color: #F5F5F4; font-family: inherit; font-size: 1rem; font-weight: 700; cursor: pointer; transition: all .15s ease; }
+    .cinema-filter-btn:hover { background: color-mix(in srgb, var(--city-accent, #F2F2F4) 30%, #141416); }
+    .cinema-filter-btn.active { background: var(--city-accent, #F2F2F4); color: var(--city-on, #101114); border-color: transparent; }
     .cinema-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cinema-accent, #F2F2F4); display: inline-block; flex-shrink: 0; }
     .hidden-by-filter { display: none !important; }
     .q-free { background: #E8442E; color: #FFF7ED; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
@@ -112,8 +112,8 @@
     <h1>CineIbleo</h1>
     <p>I cinema della provincia di Ragusa</p>
     <div class="cinema-filters" role="group" aria-label="Filtra per città">
-      <button type="button" class="cinema-filter-btn active" data-filter="all">Tutte</button>
-      <button type="button" class="cinema-filter-btn" data-filter="ragusa">Ragusa</button><button type="button" class="cinema-filter-btn" data-filter="pozzallo">Pozzallo</button><button type="button" class="cinema-filter-btn" data-filter="modica">Modica</button><button type="button" class="cinema-filter-btn" data-filter="scicli">Scicli</button><button type="button" class="cinema-filter-btn" data-filter="ispica">Ispica</button>
+      <button type="button" class="cinema-filter-btn active" style="--city-accent:#E8442E;--city-on:#101114" data-filter="all">Tutte</button>
+      <button type="button" class="cinema-filter-btn" style="--city-accent:#2CB7C6;--city-on:#101114" data-filter="ragusa">Ragusa</button><button type="button" class="cinema-filter-btn" style="--city-accent:#4ADE80;--city-on:#101114" data-filter="pozzallo">Pozzallo</button><button type="button" class="cinema-filter-btn" style="--city-accent:#A78BFA;--city-on:#101114" data-filter="modica">Modica</button><button type="button" class="cinema-filter-btn" style="--city-accent:#FACC15;--city-on:#101114" data-filter="scicli">Scicli</button><button type="button" class="cinema-filter-btn" style="--city-accent:#E8442E;--city-on:#101114" data-filter="ispica">Ispica</button>
     </div>
   </header>
   <div class="legend personal-only" aria-label="Legenda degli stati" hidden>
