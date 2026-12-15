@@ -1,7 +1,7 @@
 import unittest
 from datetime import date, datetime
 from unittest.mock import patch
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from zoneinfo import ZoneInfo
 
 ROME = ZoneInfo("Europe/Rome")
@@ -13,6 +13,7 @@ from scripts.update_site import (
     extract_card_candidates,
     fetch_json,
     fold,
+    load_programme_films,
     merge_programme,
     personal_payload,
     render_page,
@@ -408,6 +409,172 @@ class ProgrammeOverrideTests(unittest.TestCase):
         fetch_details.assert_called_once_with(
             "1708090", "La notte delle fragole", "key"
         )
+
+    def test_override_survives_auxiliary_videos_failure(self):
+        # Regression (the live failure): the details payload for the
+        # pinned id HAS the poster, but the auxiliary /videos lookup
+        # — fired only because the it-IT payload carries no trailer —
+        # fails transiently. That failure used to sink the whole
+        # fetch; combined with the pinned path having no search
+        # result to degrade to, the film kept its placeholder poster
+        # and nothing was cached, run after run, while the update
+        # itself reported success.
+        payload = {
+            "id": 1708090,
+            "title": "La notte delle fragole",
+            "original_title": "La notte delle fragole",
+            "poster_path": "/fragole.jpg",
+            "overview": "Una commedia.",
+            "release_date": "2026-11-26",
+            "runtime": 92,
+            "genres": [{"name": "Commedia"}],
+            "vote_average": 5.9,
+            "videos": {"results": []},
+            "release_dates": {"results": []},
+            "external_ids": {},
+        }
+
+        def fake_fetch_json(url, api_key=None):
+            if "/videos" in url:
+                raise UpdateError("Impossibile leggere: 429")
+            return dict(payload)
+
+        with patch(
+            "scripts.update_site.fetch_json", side_effect=fake_fetch_json
+        ), patch(
+            "scripts.update_site.search_tmdb_result",
+            side_effect=AssertionError("search must not be needed"),
+        ):
+            resolved = _search_and_fetch(
+                fold("La notte delle fragole"),
+                {"title": "La notte delle fragole", "screenings": []},
+                {},
+                "key",
+            )
+        self.assertIsNotNone(resolved)
+        tmdb_id, resolved_details = resolved
+        self.assertEqual(tmdb_id, "1708090")
+        self.assertEqual(resolved_details["poster_path"], "/fragole.jpg")
+
+    def test_override_fetch_failure_degrades_to_same_id_search_result(self):
+        # When the pinned id's detail fetch fails outright, the plain
+        # search gets one chance: if it finds the pinned film itself,
+        # its result (poster included) dresses the card, exactly like
+        # the search path degrades. A different film is not adopted.
+        search_result = {
+            "id": 1708090,
+            "title": "La notte delle fragole",
+            "original_title": "La notte delle fragole",
+            "poster_path": "/fragole.jpg",
+            "release_date": "2026-11-26",
+            "vote_average": 5.9,
+            "overview": "Una commedia.",
+            "popularity": 5.0,
+        }
+        with patch(
+            "scripts.update_site.fetch_tmdb_details",
+            side_effect=UpdateError("Impossibile leggere: 429"),
+        ), patch(
+            "scripts.update_site.search_tmdb_result",
+            return_value=dict(search_result),
+        ):
+            resolved = _search_and_fetch(
+                fold("La notte delle fragole"),
+                {"title": "La notte delle fragole", "screenings": []},
+                {},
+                "key",
+            )
+        self.assertIsNotNone(resolved)
+        tmdb_id, resolved_details = resolved
+        self.assertEqual(tmdb_id, "1708090")
+        self.assertEqual(resolved_details["poster_path"], "/fragole.jpg")
+
+    def test_posterless_cache_entry_is_replaced_by_override_poster(self):
+        # The cached-match path: the title sits in the cache under a
+        # wrong id, complete but posterless. The retry must reach
+        # the override and adopt its record, poster included.
+        posterless = {
+            "title_it": "La notte delle fragole",
+            "release_date_it": None,
+            "poster_path": None,
+            "overview": "",
+            "runtime": None,
+            "genres": [],
+            "vote_average": None,
+            "year": 2026,
+            "imdb_id": None,
+            "trailer_youtube": None,
+            "matched_title": "La notte delle fragole",
+        }
+        details = {
+            "title_it": "La notte delle fragole",
+            "release_date_it": "2026-11-26",
+            "poster_path": "/fragole.jpg",
+            "overview": "Commedia.",
+            "runtime": 92,
+            "genres": ["Commedia"],
+            "vote_average": 5.9,
+            "year": 2026,
+            "imdb_id": None,
+            "trailer_youtube": None,
+        }
+        cache = {"999999": dict(posterless)}
+        programme = {
+            fold("La notte delle fragole"): {
+                "title": "La notte delle fragole",
+                "screenings": [],
+            }
+        }
+        with patch(
+            "scripts.update_site.fetch_tmdb_details",
+            return_value=dict(details),
+        ) as fetch_details:
+            films = load_programme_films(programme, set(), cache, "key", {})
+        self.assertEqual(len(films), 1)
+        self.assertEqual(films[0]["tmdb_id"], "1708090")
+        self.assertEqual(films[0]["poster_path"], "/fragole.jpg")
+        fetch_details.assert_called_once_with(
+            "1708090", "La notte delle fragole", "key"
+        )
+
+
+class FetchJsonRetryTests(unittest.TestCase):
+    def _response(self, body=b'{"ok": true}'):
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def read(self):
+                return body
+
+        return Response()
+
+    def test_transient_429_is_retried_until_success(self):
+        failures = [
+            HTTPError("https://api.themoviedb.org/3/movie/1", 429, "rate", None, None),
+            HTTPError("https://api.themoviedb.org/3/movie/1", 429, "rate", None, None),
+        ]
+        with patch(
+            "scripts.update_site.urlopen",
+            side_effect=[*failures, self._response()],
+        ) as mocked, patch("scripts.update_site.time.sleep"):
+            payload = fetch_json("https://api.themoviedb.org/3/movie/1", "key")
+        self.assertEqual(payload, {"ok": True})
+        self.assertEqual(mocked.call_count, 3)
+
+    def test_permanent_404_is_not_retried(self):
+        with patch(
+            "scripts.update_site.urlopen",
+            side_effect=HTTPError(
+                "https://api.themoviedb.org/3/movie/1", 404, "missing", None, None
+            ),
+        ) as mocked, patch("scripts.update_site.time.sleep"):
+            with self.assertRaises(UpdateError):
+                fetch_json("https://api.themoviedb.org/3/movie/1", "key")
+        self.assertEqual(mocked.call_count, 1)
 
 
 class TmdbAuthenticationTests(unittest.TestCase):

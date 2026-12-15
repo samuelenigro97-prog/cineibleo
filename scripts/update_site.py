@@ -78,6 +78,17 @@ class UpdateError(RuntimeError):
     pass
 
 
+def _is_transient_error(exc: Exception) -> bool:
+    """Whether a failed request is worth retrying: a rate-limit or
+    server answer (429/5xx) and connection trouble are routinely
+    transient — on shared CI runners TMDB's per-IP limiter alone
+    makes 429s a normal event — while a 4xx or a garbled body will
+    read the same on every attempt."""
+    if isinstance(exc, HTTPError):
+        return exc.code == 429 or 500 <= exc.code < 600
+    return isinstance(exc, (URLError, TimeoutError))
+
+
 def fetch_json(url: str, api_key: str | None = None) -> object:
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     if api_key:
@@ -87,13 +98,30 @@ def fetch_json(url: str, api_key: str | None = None) -> object:
             separator = "&" if "?" in url else "?"
             url = f"{url}{separator}{urlencode({'api_key': api_key})}"
     request = Request(url, headers=headers)
-    try:
-        with urlopen(request, timeout=40) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
-        safe_url = url.split("?", 1)[0] if api_key else url
-        reason = getattr(exc, "reason", None) or getattr(exc, "code", None) or type(exc).__name__
-        raise UpdateError(f"Impossibile leggere {safe_url}: {reason}") from exc
+    # Up to three attempts on transient failures, with a short
+    # backoff (the server's Retry-After wins when it sends one): a
+    # single hiccup used to sink a whole film lookup for the run.
+    delays = (0.5, 1.5)
+    for attempt in range(3):
+        try:
+            with urlopen(request, timeout=40) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
+            safe_url = url.split("?", 1)[0] if api_key else url
+            reason = getattr(exc, "reason", None) or getattr(exc, "code", None) or type(exc).__name__
+            if attempt == 2 or not _is_transient_error(exc):
+                raise UpdateError(f"Impossibile leggere {safe_url}: {reason}") from exc
+            delay = delays[attempt]
+            if isinstance(exc, HTTPError) and exc.code == 429:
+                retry_after = None
+                if exc.headers is not None:
+                    try:
+                        retry_after = float(exc.headers.get("Retry-After"))
+                    except (TypeError, ValueError):
+                        retry_after = None
+                if retry_after is not None:
+                    delay = min(max(retry_after, delay), 10.0)
+            time.sleep(delay)
 
 
 def sofa_date(raw: object) -> str | None:
@@ -258,7 +286,15 @@ def fetch_tmdb_details(film_id: str, fallback_title: str, api_key: str) -> dict:
     overview = str(payload.get("overview") or "").strip()
     if not overview:
         # Italian plot missing on TMDB: fall back to the English one.
-        english = fetch_json(f"{TMDB_API}/{quote(film_id)}?language=en-US", api_key)
+        # Auxiliary call: its failure must not sink the record — the
+        # main payload already carries the poster and everything the
+        # card needs, and a transient error here used to discard the
+        # whole film (this is how the hand-pinned programme titles
+        # kept their placeholder posters in the live runs).
+        try:
+            english = fetch_json(f"{TMDB_API}/{quote(film_id)}?language=en-US", api_key)
+        except UpdateError:
+            english = None
         if isinstance(english, dict):
             overview = str(english.get("overview") or "").strip()
 
@@ -266,8 +302,13 @@ def fetch_tmdb_details(film_id: str, fallback_title: str, api_key: str) -> dict:
     trailer = pick_trailer(videos.get("results") if isinstance(videos, dict) else None)
     if not trailer:
         # The it-IT call may only carry Italian videos; retry without a
-        # language filter so English trailers are found too.
-        all_videos = fetch_json(f"{TMDB_API}/{quote(film_id)}/videos", api_key)
+        # language filter so English trailers are found too. Same
+        # auxiliary-call rule as above: a failure leaves the trailer
+        # empty, never the film unresolved.
+        try:
+            all_videos = fetch_json(f"{TMDB_API}/{quote(film_id)}/videos", api_key)
+        except UpdateError:
+            all_videos = None
         if isinstance(all_videos, dict):
             trailer = pick_trailer(all_videos.get("results"))
 
@@ -666,6 +707,7 @@ def _search_and_fetch(
     title = item["title"]
     try:
         tmdb_id = PROGRAMME_TMDB_OVERRIDES.get(key)
+        pinned = tmdb_id is not None
         result: dict | None = None
         if not tmdb_id:
             result = search_tmdb_result(
@@ -689,6 +731,24 @@ def _search_and_fetch(
             try:
                 details = fetch_tmdb_details(tmdb_id, title, api_key)
             except UpdateError:
+                if result is None and pinned:
+                    # A hand-pinned id has no search result in hand
+                    # to degrade to, so a failed fetch used to end
+                    # the resolution outright — and silently, leaving
+                    # the placeholder poster and nothing in the cache
+                    # for the next run to learn from. Give the plain
+                    # search one chance instead: when it finds the
+                    # pinned film itself, its result still dresses
+                    # the card. A different film is not adopted: the
+                    # pin was verified by hand, the search was not.
+                    result = search_tmdb_result(
+                        title,
+                        api_key,
+                        year_hint=item.get("year_hint"),
+                        original_title=item.get("original_title"),
+                    )
+                    if result is not None and str(result.get("id")) != tmdb_id:
+                        result = None
                 if result is None:
                     raise
                 details = details_from_search_result(result, title)
@@ -696,7 +756,16 @@ def _search_and_fetch(
         cache[tmdb_id] = details
         time.sleep(0.05)
         return tmdb_id, details
-    except UpdateError:
+    except UpdateError as exc:
+        if pinned:
+            # A pinned title that still cannot be resolved is a
+            # generator problem, not programme noise: name it in the
+            # run log instead of swallowing it like a plain miss.
+            print(
+                f"ATTENZIONE: override TMDB {PROGRAMME_TMDB_OVERRIDES[key]} "
+                f"per «{title}» non risolto: {exc}",
+                file=sys.stderr,
+            )
         return None
 
 
