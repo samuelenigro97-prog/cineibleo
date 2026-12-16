@@ -481,18 +481,51 @@
         wireToggle(section);
       });
     }
-    function activate() {
+    function b64ToBytes(b64) {
+      var bin = atob(String(b64 || ""));
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) { bytes[i] = bin.charCodeAt(i); }
+      return bytes;
+    }
+    function decryptPayload(envelope, rawKey) {
+      // data/personal.json is downloadable by anyone from GitHub
+      // Pages, so it travels encrypted (AES-256-GCM, key derived as
+      // SHA-256 of the personal key): only a browser that knows the
+      // key can read Samuele's selection.
+      return crypto.subtle.digest("SHA-256", new TextEncoder().encode(rawKey))
+        .then(function (digest) {
+          return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["decrypt"]);
+        })
+        .then(function (aesKey) {
+          return crypto.subtle.decrypt(
+            { name: "AES-GCM", iv: b64ToBytes(envelope.iv) },
+            aesKey,
+            b64ToBytes(envelope.data)
+          );
+        })
+        .then(function (plain) {
+          return JSON.parse(new TextDecoder().decode(plain));
+        });
+    }
+    function loadPersonal(rawKey) {
+      return fetch("data/personal.json")
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (file) {
+          if (!file) { return null; }
+          if (file.alg === "AES-256-GCM") { return decryptPayload(file, rawKey); }
+          return file;
+        })
+        .catch(function () { return null; });
+    }
+    function activate(rawKey) {
       var legend = document.querySelector(".legend.personal-only");
       if (legend) { legend.hidden = false; legend.classList.add("on"); }
       fetch(GIST_URL).then(function (r) { return r.json(); }).then(function (data) {
         var state = parseState(data);
-        return fetch("data/personal.json")
-          .then(function (r) { return r.ok ? r.json() : null; })
-          .catch(function () { return null; })
-          .then(function (payload) {
-            if (payload) { addPersonalSections(payload); }
-            applyBands(state);
-          });
+        return loadPersonal(rawKey).then(function (payload) {
+          if (payload) { addPersonalSections(payload); }
+          applyBands(state);
+        });
       }).catch(function () {});
     }
     var params = new URLSearchParams(location.search);
@@ -509,7 +542,7 @@
         var qs = params.toString();
         history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
       }
-      activate();
+      activate(candidate);
     }).catch(function () {});
   })();
   </script>
