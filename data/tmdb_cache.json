@@ -2820,7 +2820,7 @@
       "Avventura"
     ],
     "imdb_id": "tt35538033",
-    "matched_title": "Resident Evil (2026) Vm 14",
+    "matched_title": "Resident Evil",
     "overview": "Bryan, un corriere medico, si ritrova involontariamente coinvolto in una frenetica sfida contro il tempo per sopravvivere, mentre una notte sconvolgente e orribile sprofonda nel caos intorno a lui.",
     "poster_path": "/D8rnntI88rgzWKDK2yuxm25HTQ.jpg",
     "release_date_it": "2026-09-17",
@@ -8184,6 +8184,23 @@
     "title_it": "L'ospite",
     "trailer_youtube": "LW53_emOQQU",
     "vote_average": 6.6,
+    "year": 2019
+  },
+  "546554": {
+    "genres": [
+      "Commedia",
+      "Crime",
+      "Mistero"
+    ],
+    "imdb_id": "tt8946378",
+    "matched_title": "Con:",
+    "overview": "Quando il noto scrittore di gialli Harlan Thrombey viene trovato morto nella sua tenuta poco dopo il suo 85° compleanno, il detective Benoit Blanc, curioso e disinvolto, viene misteriosamente reclutato per investigare sull'accaduto. Dalla disfunzionale famiglia della vittima al suo devoto entourage, Blanc si muove attraverso una fitta rete di bugie, segreti e non detti, per scoprire quale sia la verità dietro la prematura morte dell'autore.",
+    "poster_path": "/q2sh3RJ3rhRDYlJV4ZrMzzZ9Ye7.jpg",
+    "release_date_it": "2019-12-05",
+    "runtime": 130,
+    "title_it": "Cena con delitto - Knives Out",
+    "trailer_youtube": "AIgWLO8Gdds",
+    "vote_average": 7.8,
     "year": 2019
   },
   "5485": {
