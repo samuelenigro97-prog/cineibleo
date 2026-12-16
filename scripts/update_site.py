@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import html
 import json
@@ -2404,8 +2405,10 @@ def render_film_schedule(schedule: dict, today: date) -> str:
 # Fields of a watchlist film the personal layer needs to rebuild the
 # "Prossimamente" / "Già usciti" cards in the browser. Everything here
 # is public TMDB data; what makes the file personal is the SELECTION
-# (it is Samuele's watchlist), so it is only fetched by the browser
-# when his personal key is present, exactly like the Sofa Time Gist.
+# (it is Samuele's watchlist). The file is published ENCRYPTED
+# (AES-256-GCM, see encrypt_personal_payload): GitHub Pages would
+# serve it to anyone, but only a browser holding his personal key
+# can decrypt and read the selection.
 PERSONAL_FILM_FIELDS = (
     "id",
     "title_it",
@@ -2453,6 +2456,28 @@ def personal_payload(
     return {
         "upcoming": [entry for _, entry in upcoming],
         "recent": [entry for _, entry in recent],
+    }
+
+
+def encrypt_personal_payload(payload: dict, key: str) -> dict:
+    """Encrypt the personal payload for publication. data/personal.json
+    is served by GitHub Pages to anyone who asks, so the selection must
+    not travel in clear: AES-256-GCM with the key derived as SHA-256 of
+    Samuele's personal key — the same digest the page already carries
+    as __KEY_HASH__ — so the browser derives the identical key from the
+    visitor-supplied key with WebCrypto and decrypts in page. Envelope:
+    {"v": 1, "alg": "AES-256-GCM", "iv": <b64>, "data": <b64>}."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    aes_key = hashlib.sha256(key.encode("utf-8")).digest()
+    iv = os.urandom(12)
+    plaintext = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    ciphertext = AESGCM(aes_key).encrypt(iv, plaintext, None)
+    return {
+        "v": 1,
+        "alg": "AES-256-GCM",
+        "iv": base64.b64encode(iv).decode("ascii"),
+        "data": base64.b64encode(ciphertext).decode("ascii"),
     }
 
 
@@ -2650,18 +2675,51 @@ PERSONAL_SCRIPT_TEMPLATE = """
         wireToggle(section);
       });
     }
-    function activate() {
+    function b64ToBytes(b64) {
+      var bin = atob(String(b64 || ""));
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) { bytes[i] = bin.charCodeAt(i); }
+      return bytes;
+    }
+    function decryptPayload(envelope, rawKey) {
+      // data/personal.json is downloadable by anyone from GitHub
+      // Pages, so it travels encrypted (AES-256-GCM, key derived as
+      // SHA-256 of the personal key): only a browser that knows the
+      // key can read Samuele's selection.
+      return crypto.subtle.digest("SHA-256", new TextEncoder().encode(rawKey))
+        .then(function (digest) {
+          return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["decrypt"]);
+        })
+        .then(function (aesKey) {
+          return crypto.subtle.decrypt(
+            { name: "AES-GCM", iv: b64ToBytes(envelope.iv) },
+            aesKey,
+            b64ToBytes(envelope.data)
+          );
+        })
+        .then(function (plain) {
+          return JSON.parse(new TextDecoder().decode(plain));
+        });
+    }
+    function loadPersonal(rawKey) {
+      return fetch("data/personal.json")
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (file) {
+          if (!file) { return null; }
+          if (file.alg === "AES-256-GCM") { return decryptPayload(file, rawKey); }
+          return file;
+        })
+        .catch(function () { return null; });
+    }
+    function activate(rawKey) {
       var legend = document.querySelector(".legend.personal-only");
       if (legend) { legend.hidden = false; legend.classList.add("on"); }
       fetch(GIST_URL).then(function (r) { return r.json(); }).then(function (data) {
         var state = parseState(data);
-        return fetch("data/personal.json")
-          .then(function (r) { return r.ok ? r.json() : null; })
-          .catch(function () { return null; })
-          .then(function (payload) {
-            if (payload) { addPersonalSections(payload); }
-            applyBands(state);
-          });
+        return loadPersonal(rawKey).then(function (payload) {
+          if (payload) { addPersonalSections(payload); }
+          applyBands(state);
+        });
       }).catch(function () {});
     }
     var params = new URLSearchParams(location.search);
@@ -2678,7 +2736,7 @@ PERSONAL_SCRIPT_TEMPLATE = """
         var qs = params.toString();
         history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
       }
-      activate();
+      activate(candidate);
     }).catch(function () {});
   })();
   </script>
@@ -3350,13 +3408,19 @@ def run() -> None:
 
     write_pwa_icons()
     (ROOT / "data").mkdir(exist_ok=True)
+    # data/personal.json is published on GitHub Pages, where anyone
+    # can download it: with a key configured it is written ENCRYPTED
+    # (AES-256-GCM envelope, see encrypt_personal_payload) and only a
+    # browser holding the key can read it; without a key there is no
+    # personal selection to publish, so the file carries empty lists.
+    personal_data = personal_payload(films, set(programme), today)
+    personal_file = (
+        encrypt_personal_payload(personal_data, personal_key)
+        if personal_key
+        else {"upcoming": [], "recent": []}
+    )
     (ROOT / "data" / "personal.json").write_text(
-        json.dumps(
-            personal_payload(films, set(programme), today),
-            ensure_ascii=False,
-            indent=2,
-        )
-        + "\n",
+        json.dumps(personal_file, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     (ROOT / "index.html").write_text(
