@@ -1,39 +1,6 @@
 {
   "upcoming": [
     {
-      "id": "1003596",
-      "title_it": "Avengers: Doomsday",
-      "poster_path": "/6uOkzW0gF1ANWz2flhwXfTUQuLY.jpg",
-      "overview": "Gli universi collidono e la Saga del Multiverso dà inizio al suo capitolo finale in Avengers: Doomsday dei Marvel Studios. Amati eroi di tre universi distinti saranno messi su una rotta di collisione mortale e dovranno affrontare una minaccia esistenziale diversa da qualsiasi cosa abbiano mai incontrato. Questo epico film getterà le basi per il futuro del Marvel Cinematic Universe.",
-      "runtime": 151,
-      "genres": [
-        "Fantascienza",
-        "Azione",
-        "Avventura"
-      ],
-      "vote_average": 7.7,
-      "year": 2026,
-      "imdb_id": "tt21357150",
-      "trailer_youtube": "tdhPMRtwRik",
-      "release_date_it": "2026-12-16"
-    },
-    {
-      "id": "1170608",
-      "title_it": "Dune - Parte tre",
-      "poster_path": "/7TuK5ltI7fdjHz5XsbkbnzFcU7Z.jpg",
-      "overview": "Paul Atreides è diventato Imperatore dell’universo. Ma il suo dominio è minacciato dai numerosi nemici e pur avendo previsto questo futuro, Paul lo considera il meno distruttivo possibile per l’umanità. Sposato con la principessa Irulan ma innamorato di Chani, Paul non riesce ad avere figli a causa di un complotto delle Bene Gesserit. Intanto queste, insieme alla Gilda Spaziale e ai Tleilaxu, tramano per eliminarlo.",
-      "runtime": 150,
-      "genres": [
-        "Fantascienza",
-        "Avventura"
-      ],
-      "vote_average": 5.1,
-      "year": 2026,
-      "imdb_id": "tt31378509",
-      "trailer_youtube": "hqO8w77vMpE",
-      "release_date_it": "2026-12-16"
-    },
-    {
       "id": "1260649",
       "title_it": "Jumanji: Open World",
       "poster_path": "/bYf5PYiiN9qjuhHpj9aCU6YAv9F.jpg",
@@ -157,6 +124,57 @@
   ],
   "recent": [
     {
+      "id": "1003596",
+      "title_it": "Avengers: Doomsday",
+      "poster_path": "/6uOkzW0gF1ANWz2flhwXfTUQuLY.jpg",
+      "overview": "Gli universi collidono e la Saga del Multiverso dà inizio al suo capitolo finale in Avengers: Doomsday dei Marvel Studios. Amati eroi di tre universi distinti saranno messi su una rotta di collisione mortale e dovranno affrontare una minaccia esistenziale diversa da qualsiasi cosa abbiano mai incontrato. Questo epico film getterà le basi per il futuro del Marvel Cinematic Universe.",
+      "runtime": 151,
+      "genres": [
+        "Fantascienza",
+        "Azione",
+        "Avventura"
+      ],
+      "vote_average": 7.7,
+      "year": 2026,
+      "imdb_id": "tt21357150",
+      "trailer_youtube": "tdhPMRtwRik",
+      "release_date_it": "2026-12-16"
+    },
+    {
+      "id": "1514026",
+      "title_it": "Buddy",
+      "poster_path": "/1BdZbNvl1SfrrX8J9X5tQzN6Ivu.jpg",
+      "overview": "Un gruppo di bambini affetti da amnesia rimane intrappolato in uno show televisivo per ragazzi degli anni '90. Lo spettacolo si trasforma rapidamente in un terrificante incubo, costringendo i partecipanti a trovare un modo per sfuggire alla folle trasmissione.",
+      "runtime": 96,
+      "genres": [
+        "Horror",
+        "Commedia",
+        "Fantasy"
+      ],
+      "vote_average": 6.7,
+      "year": 2026,
+      "imdb_id": "tt37281055",
+      "trailer_youtube": "A7YLkP8FAC0",
+      "release_date_it": "2026-12-02"
+    },
+    {
+      "id": "1300968",
+      "title_it": "Hunger Games - L'alba sulla mietitura",
+      "poster_path": "/uR1lZA2ET3gf7uGVgbRwSeSkEsU.jpg",
+      "overview": "Ventiquattro anni prima delle vicende di Katniss Everdeen, il giovane Haymitch Abernathy viene scelto come tributo del Distretto 12 per i cinquantesimi Hunger Games, la seconda Edizione della Memoria. Nell’arena dovrà lottare per sopravvivere contro avversari e un sistema spietato.",
+      "runtime": 159,
+      "genres": [
+        "Fantascienza",
+        "Azione",
+        "Avventura"
+      ],
+      "vote_average": 7.6,
+      "year": 2026,
+      "imdb_id": "tt32558705",
+      "trailer_youtube": "Nr5M3PhPrEo",
+      "release_date_it": "2026-11-19"
+    },
+    {
       "id": "1058424",
       "title_it": "Hope",
       "poster_path": "/fbFxZSSw2kQoAkyXosVoOyBX0Z4.jpg",
@@ -187,6 +205,21 @@
       "imdb_id": "tt28535715",
       "trailer_youtube": "pkZgSRpRjBM",
       "release_date_it": "2026-10-15"
+    },
+    {
+      "id": "1400837",
+      "title_it": "Mammina",
+      "poster_path": "/ir1esRZZk49yKaLAVQd2FgvLxLf.jpg",
+      "overview": "Un viaggio terrificante nel mondo sempre più oscuro di Bela, una ragazzina che instaura un rapporto con un’entità sinistra presente nella sua casa, che assomiglia in modo inquietante alla sua stessa madre.",
+      "runtime": 93,
+      "genres": [
+        "Horror"
+      ],
+      "vote_average": 6.6,
+      "year": 2026,
+      "imdb_id": "tt36586020",
+      "trailer_youtube": "z8ffzHPyHko",
+      "release_date_it": "2026-10-08"
     },
     {
       "id": "1469342",
@@ -252,23 +285,6 @@
       "imdb_id": "tt31195136",
       "trailer_youtube": "5OndK0w1lYY",
       "release_date_it": "2026-09-17"
-    },
-    {
-      "id": "950028",
-      "title_it": "The Invite - Il piacere è tutto nostro",
-      "poster_path": "/p9kaEC6mE6oNFhZjkbA1ALuvv2q.jpg",
-      "overview": "Il matrimonio di Joe e Angela è ormai logorato dalla routine, ma quando invitano a cena i loro enigmatici vicini di casa, una coppia affascinante e spregiudicata, la serata – e la loro relazione – prenderà una piega inaspettata.",
-      "runtime": 107,
-      "genres": [
-        "Commedia",
-        "Dramma",
-        "Romance"
-      ],
-      "vote_average": 7.2,
-      "year": 2026,
-      "imdb_id": "tt14173636",
-      "trailer_youtube": "xVn866BbWAU",
-      "release_date_it": "2026-09-16"
     }
   ]
 }
