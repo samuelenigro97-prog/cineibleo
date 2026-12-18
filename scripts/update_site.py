@@ -1141,9 +1141,15 @@ def scrape_source(page, url: str) -> tuple[str, list[dict]]:
                 .map(el => {
                   const text = (el.innerText || '').trim();
                   const heading = el.querySelector('h1,h2,h3,h4,h5,h6,[class*="title"]');
-                  return {text, heading: heading ? heading.innerText.trim() : null, links: collectTimeLinks(el)};
+                  // A container holding the whole day's programme matches
+                  // the broad selectors too, but it has one heading per
+                  // film: treating it as a card would attribute every
+                  // screening to the first film. Real cards have at most
+                  // one heading, so wrappers are dropped here.
+                  const headingCount = el.querySelectorAll('h1,h2,h3,h4,h5,h6').length;
+                  return {text, heading: heading ? heading.innerText.trim() : null, links: collectTimeLinks(el), headingCount};
                 })
-                .filter(card => card.text.length > 3 && card.text.length < 2000);
+                .filter(card => card.text.length > 3 && card.text.length < 2000 && card.headingCount <= 1);
               return {title: document.title, text: document.body.innerText, cards};
             }"""
         )
