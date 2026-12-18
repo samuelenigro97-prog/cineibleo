@@ -1438,6 +1438,24 @@
     "vote_average": 6.3,
     "year": 2025
   },
+  "1181107": {
+    "genres": [
+      "Avventura",
+      "Animazione",
+      "Famiglia",
+      "Fantasy"
+    ],
+    "imdb_id": "tt7967302",
+    "matched_title": "Il Re dei Re",
+    "overview": "Charles Dickens racconta al piccolo Walter la più grande storia mai narrata: quella che sembra una semplice favola della buonanotte si trasforma in un viaggio destinato a cambiargli la vita. Grazie alla sua vivida immaginazione, Walter si ritrova a camminare accanto a Gesù, assistendo ai suoi miracoli e condividendone le prove. Accompagnato dalla curiosa Willa, il giovane protagonista vive un'esperienza unica che gli permetterà di guardare quella incredibile storia con occhi nuovi ed entusiasti.",
+    "poster_path": "/7DHrQ1Ad8ozibrc8kdboruclHey.jpg",
+    "release_date_it": "2026-12-03",
+    "runtime": 102,
+    "title_it": "Il re dei re - La più grande storia mai raccontata",
+    "trailer_youtube": null,
+    "vote_average": 8.3,
+    "year": 2025
+  },
   "11830": {
     "genres": [
       "Commedia"
