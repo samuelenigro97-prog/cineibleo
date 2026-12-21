@@ -41,6 +41,19 @@
     },
     {
       "city": "Modica",
+      "date": "2027-01-02",
+      "director": null,
+      "free": true,
+      "original_title": null,
+      "runtime_min": null,
+      "source_url": "https://www.instagram.com/p/DhLKymHxpsW/",
+      "time": "19:00",
+      "title": "I colori del silenzio",
+      "venue": "Chiesa di San Nicolò ed Erasmo",
+      "year": null
+    },
+    {
+      "city": "Modica",
       "date": "2027-01-05",
       "director": "Andrea Segre",
       "free": true,
