@@ -2161,7 +2161,7 @@ def film_card(
     if film.get("poster_path"):
         poster = (
             f'<img class="poster" src="{TMDB_POSTER_BASE}{html.escape(str(film["poster_path"]), quote=True)}" '
-            f'alt="Locandina di {title}" loading="lazy">'
+            f'alt="Locandina di {title}" width="500" height="750" loading="lazy">'
         )
     else:
         initial = html.escape(film["title_it"][:1].upper() or "?")
@@ -2904,7 +2904,16 @@ def render_page(
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="{APP_NAME}">
+  <meta name="description" content="CineIbleo: la programmazione dei cinema della provincia di Ragusa — Modica, Pozzallo e dintorni — aggiornata ogni giorno.">
+  <link rel="canonical" href="https://samuelenigro97-prog.github.io/cineibleo/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="CineIbleo — Cinema in provincia di Ragusa">
+  <meta property="og:description" content="La programmazione dei cinema della provincia di Ragusa — Modica, Pozzallo e dintorni — aggiornata ogni giorno.">
+  <meta property="og:url" content="https://samuelenigro97-prog.github.io/cineibleo/">
+  <meta property="og:image" content="https://samuelenigro97-prog.github.io/cineibleo/og-cover.png">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <title>{APP_NAME}</title>
   <style>
@@ -3009,12 +3018,14 @@ def render_page(
       {city_chips}
     </div>
   </header>
+  <main>
   <div class="legend personal-only" aria-label="Legenda degli stati" hidden>
     <p><span class="mini-band status-seen">✓ GIÀ VISTO</span> Film che hai già visto: la locandina è attenuata, è già fatto.</p>
     <p><span class="mini-band status-list">★ NELLA TUA LISTA</span> È nella tua watchlist Sofa Time, ancora da vedere.</p>
     <p><span class="legend-plus">+</span> Nessuna etichetta: non è nella tua lista. Tocca il + sulla locandina per aggiungerlo in Sofa Time.</p>
   </div>
   {section("in-programmazione", "In programmazione", film_cards, "Nessuno spettacolo in programma nelle sale attive.")}
+  </main>
   <footer class="updated">Aggiornato il {today_label}. Programmazione: {html.escape(source_title)} · Locandine, trame, trailer e date italiane: TMDB · Stato di visione e liste: Sofa Time.</footer>
   <script>
   (function () {{
@@ -3386,6 +3397,18 @@ def run() -> None:
             indent=2,
         )
         + "\n",
+        encoding="utf-8",
+    )
+    (ROOT / "robots.txt").write_text(
+        "User-agent: *\nAllow: /\n\n"
+        "Sitemap: https://samuelenigro97-prog.github.io/cineibleo/sitemap.xml\n",
+        encoding="utf-8",
+    )
+    (ROOT / "sitemap.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        "  <url><loc>https://samuelenigro97-prog.github.io/cineibleo/</loc>"
+        f"<lastmod>{today.isoformat()}</lastmod></url>\n</urlset>\n",
         encoding="utf-8",
     )
     (ROOT / "index.html").write_text(
