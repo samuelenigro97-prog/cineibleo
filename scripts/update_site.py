@@ -1075,6 +1075,43 @@ def extract_card_candidates(
     return [{"title": title, "screenings": screenings}] if screenings else []
 
 
+def _collect_madison_week(page, cards_js: str, cards: list[dict]) -> list[dict]:
+    """Collect the Madison programme for the whole week, one tab per day.
+
+    The Madison widget renders a single day at a time behind day tabs
+    and loads a day's cards only when its tab is opened. Reading just
+    the landing day makes a closure day (e.g. Christmas Eve, when the
+    cinema is shut) look like a broken source and fail the whole
+    update; visiting every tab yields the full week instead.
+    """
+    try:
+        tabs = page.evaluate(
+            """() => {
+              const out = [];
+              document.querySelectorAll('a').forEach(a => {
+                const t = (a.innerText || '').trim();
+                if (/^(Lun|Mar|Mer|Gio|Ven|Sab|Dom)[a-z]*\s+\d{1,2}\/\d{1,2}$/.test(t) && !out.includes(t)) out.push(t);
+              });
+              return out;
+            }"""
+        )
+    except (PlaywrightTimeoutError, PlaywrightError):
+        return cards
+    seen = {c.get("text") for c in cards}
+    for label in tabs[1:]:
+        try:
+            page.get_by_text(label, exact=True).first.click(timeout=5000)
+            page.wait_for_timeout(2500)
+            more = page.evaluate(cards_js)
+        except (PlaywrightTimeoutError, PlaywrightError):
+            continue
+        for card in more.get("cards") or []:
+            if card.get("text") not in seen:
+                seen.add(card.get("text"))
+                cards.append(card)
+    return cards
+
+
 def scrape_source(page, url: str) -> tuple[str, list[dict]]:
     try:
         page.goto(url, wait_until="domcontentloaded", timeout=60000)
@@ -1100,8 +1137,7 @@ def scrape_source(page, url: str) -> tuple[str, list[dict]]:
             page.goto(target, wait_until="domcontentloaded", timeout=60000)
             page.wait_for_timeout(2500)
         page.locator("body").wait_for(timeout=15000)
-        result = page.evaluate(
-            """() => {
+        _cards_js = """() => {
               const selectors = [
                 'article', 'li', '[class*="film"]', '[class*="movie"]',
                 '[class*="program"]', '[class*="show"]', '[class*="event"]'
@@ -1152,8 +1188,11 @@ def scrape_source(page, url: str) -> tuple[str, list[dict]]:
                 .filter(card => card.text.length > 3 && card.text.length < 2000 && card.headingCount <= 1);
               return {title: document.title, text: document.body.innerText, cards};
             }"""
-        )
-        return result["title"], result["cards"] or [{"text": result["text"], "heading": None}]
+        result = page.evaluate(_cards_js)
+        cards = result["cards"] or []
+        if url == MADISON_SOURCES[0]:
+            cards = _collect_madison_week(page, _cards_js, cards)
+        return result["title"], cards or [{"text": result["text"], "heading": None}]
     except (PlaywrightTimeoutError, PlaywrightError) as exc:
         raise UpdateError(f"Errore caricando la programmazione da {url}: {exc}") from exc
 
