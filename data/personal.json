@@ -1,23 +1,6 @@
 {
   "upcoming": [
     {
-      "id": "1260649",
-      "title_it": "Jumanji: Open World",
-      "poster_path": "/bYf5PYiiN9qjuhHpj9aCU6YAv9F.jpg",
-      "overview": "Our heroes have escaped the ever-changing jungles of Jumanji before, but this time, the game comes home—as Jumanji breaks free of its console, unleashing its chaos into our world.",
-      "runtime": 121,
-      "genres": [
-        "Avventura",
-        "Commedia",
-        "Fantasy"
-      ],
-      "vote_average": null,
-      "year": 2026,
-      "imdb_id": "tt26735127",
-      "trailer_youtube": "j1q8fiYrJ9c",
-      "release_date_it": "2026-12-25"
-    },
-    {
       "id": "1421903",
       "title_it": "Werwulf",
       "poster_path": "/u7qY5rIgQ3tsrD2MLksgbiqs4Ym.jpg",
@@ -252,22 +235,6 @@
       "imdb_id": "tt44766123",
       "trailer_youtube": "PWNvM1_kdlw",
       "release_date_it": "2026-09-25"
-    },
-    {
-      "id": "1263337",
-      "title_it": "Heart of the Beast - Nel profondo selvaggio",
-      "poster_path": "/9mm1r4GWdizv7kwLA8z4FRjceK.jpg",
-      "overview": "Dopo un terribile incidente aereo, un sergente delle Forze speciali James Belmont e il suo cane da combattimento Odino si ritrovano bloccati nel cuore della natura selvaggia dell'Alaska. Insieme, sono costretti a una brutale lotta per la sopravvivenza.",
-      "runtime": 95,
-      "genres": [
-        "Avventura",
-        "Thriller"
-      ],
-      "vote_average": 7.9,
-      "year": 2026,
-      "imdb_id": "tt7526136",
-      "trailer_youtube": "kS2XC1wx_Mc",
-      "release_date_it": "2026-09-24"
     }
   ]
 }
