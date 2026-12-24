@@ -1275,92 +1275,6 @@ def load_quartiere_events(now: datetime) -> tuple[dict, list[dict]]:
 
 
 
-def fetch_giardino_programme(url: str, today: date) -> tuple[str, dict[str, dict]]:
-    req = Request(url, headers={"User-Agent": USER_AGENT})
-    try:
-        with urlopen(req, timeout=20) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-    except (HTTPError, URLError, TimeoutError) as exc:
-        raise UpdateError(f"Errore nel recupero di {url}: {exc}") from exc
-
-    sections = re.findall(
-        r'<section[^>]*aria-label="([^"]+)"[^>]*>(.*?)</section>',
-        raw,
-        re.S,
-    )
-    by_title: dict[str, dict] = {}
-    for label, body in sections:
-        m = re.search(r"(\d{1,2})\s+([a-zà]+)", label.lower())
-        if not m:
-            continue
-        day_num = int(m.group(1))
-        month_num = MONTHS_IT.get(m.group(2))
-        if not month_num:
-            continue
-        year = today.year
-        if month_num < today.month - 2:
-            year += 1
-        try:
-            d = date(year, month_num, day_num)
-        except ValueError:
-            continue
-        iso_d = d.isoformat()
-
-        items = re.findall(
-            r'<li>\s*<a\s+href="([^"]+)"[^>]*>(.*?)</a>\s*</li>',
-            body,
-            re.S,
-        )
-        for href, inner in items:
-            t_m = re.search(r'<div[^>]*heading-display[^>]*>\s*(\d{1,2}:\d{2})\s*</div>', inner)
-            title_m = re.search(r'<p[^>]*heading-display[^>]*>(.*?)</p>', inner, re.S)
-            meta_m = re.search(r'<p[^>]*text-ink/60[^>]*>(.*?)</p>', inner, re.S)
-            note_m = re.search(r'<span[^>]*chip[^>]*>(.*?)</span>', inner, re.S)
-            img_m = re.search(r'<img[^>]*src="([^"]+)"', inner)
-
-            title = html.unescape(re.sub(r"<[^>]+>", "", title_m.group(1)).strip()) if title_m else ""
-            if not title:
-                continue
-            time_str = t_m.group(1) if t_m else ""
-            key = fold(title)
-            entry = by_title.setdefault(
-                key,
-                {
-                    "title": title,
-                    "screenings": [],
-                    "poster_url": img_m.group(1) if img_m else None,
-                    "coming_soon": True,
-                    "booking_urls": {},
-                },
-            )
-            if d <= today:
-                entry["coming_soon"] = False
-            if href and time_str:
-                entry["booking_urls"][(iso_d, time_str)] = href
-
-            day_row = next((r for r in entry["screenings"] if r.get("date") == iso_d), None)
-            if day_row is None:
-                day_names = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
-                day_row = {"day": day_names[d.weekday()], "date": iso_d, "times": [], "urls": {}}
-                entry["screenings"].append(day_row)
-            if time_str and time_str not in day_row["times"]:
-                day_row["times"].append(time_str)
-                day_row["times"].sort()
-            if href and time_str:
-                day_row["urls"][time_str] = href
-
-            if meta_m and "meta_extra" not in entry:
-                entry["meta_extra"] = html.unescape(
-                    re.sub(r"<[^>]+>", "", meta_m.group(1)).strip()
-                )
-            if note_m and "note" not in entry:
-                entry["note"] = html.unescape(
-                    re.sub(r"<[^>]+>", "", note_m.group(1)).strip()
-                )
-
-    return "Cine Teatro Giardino", by_title
-
-
 WEEKDAY_NAMES_IT = [
     "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica",
 ]
@@ -1825,8 +1739,30 @@ _AAC_SKIP_PREFIXES = (
 )
 
 
+def check_source_locality(header_lines: list[str], tokens, label: str, url: str) -> None:
+    """Bind a scraped cinema page to its expected locality, not its name.
+
+    Aggregator sites host same-named cinemas from other cities (the
+    Giardino of Pozzallo vs the Giardino of San Giorgio delle Pertiche):
+    before trusting a programme, the page header (the lines above the
+    programme section, which carry the venue address) must declare every
+    expected locality token from cinemas.json ("localita_tokens"). On a
+    mismatch the programme is discarded, never published.
+    """
+    if not tokens:
+        return
+    header = fold(" ".join(header_lines))
+    missing = [t for t in tokens if fold(t) not in header]
+    if missing:
+        raise UpdateError(
+            f"Localita non corrispondente per {label}: la fonte {url} non "
+            f"dichiara {' / '.join(missing)} nell intestazione (possibile "
+            "cinema omonimo di un altra citta): programmazione scartata."
+        )
+
+
 def fetch_appuntamento_programme(
-    url: str, today: date, label: str
+    url: str, today: date, label: str, localita_tokens=None
 ) -> tuple[str, dict[str, dict]]:
     """Today's programme from a cinema page on appuntamentoalcinema.it.
 
@@ -1859,6 +1795,7 @@ def fetch_appuntamento_programme(
             start = index + 1
     if start is None:
         return label, {}
+    check_source_locality(lines[: start - 1], localita_tokens, label, url)
     region: list[str] = []
     for line in lines[start:]:
         if fold(line).startswith("appuntamento al cinema") or fold(
@@ -3249,6 +3186,64 @@ def _read_personal_key() -> str:
         return ""
 
 
+
+MANUAL_PROGRAMME_PATH = ROOT / "data" / "programmazione-manuale.json"
+
+
+def apply_manual_programme(cinema_programmes, programme, today, path=None) -> None:
+    """Merge hand-verified screenings from data/programmazione-manuale.json.
+
+    Documented fallback for a cinema whose automated source is missing
+    or stale for one specific programme: every entry names its cinema
+    id, its screenings, the source the times were verified against and
+    a note. Only today/future dates are applied, so entries expire on
+    their own; this is NOT a general schedule source and must not grow
+    into one -- fix the automated source instead.
+    """
+    path = path or MANUAL_PROGRAMME_PATH
+    if not path.exists():
+        return
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise UpdateError(f"programmazione-manuale.json non leggibile: {exc}") from exc
+    by_id = {c.get("id"): prog for c, prog in cinema_programmes}
+    for entry in entries:
+        prog = by_id.get(entry.get("cinema"))
+        if prog is None:
+            print(f"ATTENZIONE: voce manuale per cinema sconosciuto {entry.get('cinema')!r}, ignorata")
+            continue
+        screenings = []
+        for row in entry.get("screenings", []):
+            try:
+                d = date.fromisoformat(row["date"])
+            except (KeyError, ValueError):
+                continue
+            if d < today:
+                continue
+            screenings.append({
+                "day": WEEKDAY_NAMES_IT[d.weekday()],
+                "date": d.isoformat(),
+                "times": sorted(set(row.get("times", []))),
+            })
+        if not screenings:
+            continue
+        key = fold(entry["title"])
+        existing = prog.setdefault(
+            key, {"title": entry["title"], "screenings": [], "coming_soon": False}
+        )
+        days = {s.get("date"): s for s in existing["screenings"]}
+        for s in screenings:
+            cur = days.get(s["date"])
+            if cur is None:
+                existing["screenings"].append(s)
+            else:
+                cur["times"] = sorted(set(cur["times"]) | set(s["times"]))
+        existing["coming_soon"] = False
+        programme.setdefault(key, existing)
+        print(f"Manuale: {entry['title']} @ {entry.get('cinema')} ({entry.get('fonte', 'fonte non indicata')})")
+
+
 def run() -> None:
     api_key = normalize_tmdb_key(os.environ.get("TMDB_API_KEY", ""))
     if not api_key:
@@ -3317,8 +3312,6 @@ def run() -> None:
         if tipo == "madison":
             s_title, cards = fetch_programme()
             c_prog = merge_programme(cards)
-        elif tipo == "cinegiardino":
-            s_title, c_prog = fetch_giardino_programme(cinema["url_fonte"], today)
         elif tipo == "telegram":
             # Weak source (free-text channel posts): a fetch failure
             # must not take the whole page down — the cinema renders
@@ -3331,9 +3324,11 @@ def run() -> None:
             # Weak source (today-only listing): same fail-soft rule.
             try:
                 s_title, c_prog = fetch_appuntamento_programme(
-                    cinema["url_fonte"], today, cinema["nome"]
+                    cinema["url_fonte"], today, cinema["nome"],
+                    cinema.get("localita_tokens"),
                 )
-            except UpdateError:
+            except UpdateError as exc:
+                print(f"ATTENZIONE: {exc}")
                 s_title, c_prog = cinema["nome"], {}
         elif tipo == "quartiere":
             # Events prepared above from data/eventi-quartiere.json.
@@ -3350,6 +3345,7 @@ def run() -> None:
         cinema_programmes.append((cinema, c_prog))
         for k, v in c_prog.items():
             programme.setdefault(k, v)
+    apply_manual_programme(cinema_programmes, programme, today)
     source_title = " + ".join(source_titles) if source_titles else APP_NAME
     watchlist_keys = {fold(film["title_it"]) for film in films if film.get("title_it")}
     programme_films = load_programme_films(programme, watchlist_keys, cache, api_key, watched)

@@ -1,0 +1,17 @@
+[
+  {
+    "cinema": "giardino",
+    "title": "Avengers: Doomsday",
+    "screenings": [
+      {
+        "date": "2026-12-24",
+        "times": [
+          "18:00",
+          "21:00"
+        ]
+      }
+    ],
+    "fonte": "OrariCinema (scheda Cinema Giardino Pozzallo, eventi strutturati 24/12) e Cinematlas, concordi; verificato il 2026-12-24",
+    "nota": "La pagina ANICA/Appuntamento al Cinema del Giardino risultava vuota il 24/12/2026 pur con il film in sala (il 23/12 la stessa pagina ANICA e Cinematlas davano Doomsday 18:00/21:00 a Pozzallo). Integrazione manuale SOLO per il giorno verificato. Il 25/12 non e confermato da nessuna fonte letta il 24/12: non inserire senza verifica."
+  }
+]

@@ -9,6 +9,8 @@ ROME = ZoneInfo("Europe/Rome")
 from scripts.update_site import (
     PROGRAMME_TMDB_OVERRIDES,
     UpdateError,
+    apply_manual_programme,
+    check_source_locality,
     _auth_mode,
     _search_and_fetch,
     extract_card_candidates,
@@ -159,7 +161,7 @@ class CityFilterTests(unittest.TestCase):
             "id": "giardino", "nome": "Cine Teatro Giardino",
             "citta": "Pozzallo",
             "colore_principale": "#1E7A34", "colore_secondario": "#4ADE80",
-            "tipo_fonte": "cinegiardino",
+            "tipo_fonte": "appuntamento",
         }
         quartiere = {
             "id": "quartiere", "nome": "Cinema di Quartiere",
@@ -685,3 +687,51 @@ class TmdbKeyHandlingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LocalityGuardTests(unittest.TestCase):
+    def test_accepts_matching_header(self):
+        check_source_locality(
+            ["GIARDINO", "Corso Vittorio Veneto Pozzallo (Ragusa) Sicilia"],
+            ["pozzallo", "corso vittorio veneto"], "Giardino", "http://x",
+        )
+
+    def test_rejects_same_named_cinema_from_another_city(self):
+        with self.assertRaises(UpdateError):
+            check_source_locality(
+                ["GIARDINO", "Via Roma 74, San Giorgio delle Pertiche (PD)"],
+                ["pozzallo", "corso vittorio veneto"], "Giardino", "http://x",
+            )
+
+    def test_no_tokens_no_check(self):
+        check_source_locality(["anything"], None, "X", "http://x")
+
+
+class ManualProgrammeTests(unittest.TestCase):
+    def test_merges_today_and_skips_past(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        entries = [{
+            "cinema": "giardino", "title": "Avengers: Doomsday",
+            "screenings": [
+                {"date": "2026-12-24", "times": ["21:00", "18:00"]},
+                {"date": "2026-12-20", "times": ["18:00"]},
+            ],
+            "fonte": "test",
+        }]
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "manuale.json"
+            path.write_text(json.dumps(entries), encoding="utf-8")
+            cinema_programmes = [({"id": "giardino"}, {})]
+            programme = {}
+            apply_manual_programme(
+                cinema_programmes, programme, date(2026, 12, 24), path=path
+            )
+        prog = cinema_programmes[0][1]
+        self.assertIn("avengers doomsday", prog)
+        screenings = prog["avengers doomsday"]["screenings"]
+        self.assertEqual(len(screenings), 1)
+        self.assertEqual(screenings[0]["times"], ["18:00", "21:00"])
+        self.assertIn("avengers doomsday", programme)
