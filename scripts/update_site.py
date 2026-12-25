@@ -2083,7 +2083,7 @@ def plot_html(film: dict) -> str:
     return f'<p class="plot">{html.escape(overview)}</p>'
 
 
-def actions_html(film: dict, show_nuvio: bool, show_sofa: bool = True, status_pill: str = "") -> str:
+def actions_html(film: dict, show_nuvio: bool, show_sofa: bool = True, status_pill: str = "", official_links: list[tuple[str, str]] | None = None) -> str:
     actions = []
     if film.get("trailer_youtube"):
         url = "https://www.youtube.com/watch?v=" + quote(str(film["trailer_youtube"]), safe="")
@@ -2109,6 +2109,15 @@ def actions_html(film: dict, show_nuvio: bool, show_sofa: bool = True, status_pi
             'aria-label="Apri in Sofa Time">'
             f'<img src="{SOFA_ICON_DATA_URI}" alt="Sofa Time" width="22" height="22"></a>'
         )
+    # Official-site link(s), right after Sofa Time as Samuele asked
+    # (25/12): the page where the cinema itself announces the film -
+    # the cinema's own programme/source page from cinemas.json. One
+    # button per cinema when the film plays in more than one.
+    for label, url in official_links or []:
+        actions.append(
+            f'<a class="btn btn-web" href="{html.escape(url, quote=True)}" '
+            f'target="_blank" rel="noopener">{html.escape(label)}</a>'
+        )
     if status_pill:
         actions.append(status_pill)
     return f'<div class="actions">{"".join(actions)}</div>'
@@ -2122,6 +2131,7 @@ def film_card(
     cinema: dict | None = None,
     city_keys: list[str] | None = None,
     remove_at: str | None = None,
+    official_links: list[tuple[str, str]] | None = None,
 ) -> str:
     title = html.escape(film["title_it"])
     tmdb_id = film.get("tmdb_id") or (None if film.get("programme_only") else film["id"])
@@ -2217,7 +2227,7 @@ def film_card(
         '<div class="film-body">'
         f"{cinema_pill}{title_html}"
         f"{meta_html}{badges_html}{detail_html}"
-        f"{plot_html(film)}{actions_html(film, show_nuvio, show_sofa)}"
+        f"{plot_html(film)}{actions_html(film, show_nuvio, show_sofa, official_links=official_links)}"
         "</div></div></article>"
     )
 
@@ -2792,6 +2802,25 @@ def render_page(
             "any_unconfirmed"
         ]:
             remove_at = schedule["last_remove_at"].strftime("%Y-%m-%dT%H:%M")
+        # Official-site buttons for this card: one per cinema the film
+        # plays at (schedule order), using each cinema's source page
+        # from cinemas.json - the page where the cinema announces its
+        # programme. A single cinema gets the plain "Sito ufficiale"
+        # label; several get one named button each.
+        official_links: list[tuple[str, str]] = []
+        seen_cinema_ids: set[str] = set()
+        for _, rows in schedule["days"]:
+            for row_cinema, _chips, _unconf, _venue, _free, _row_city in rows:
+                source_url = str(row_cinema.get("url_fonte") or "").strip()
+                if source_url and row_cinema["id"] not in seen_cinema_ids:
+                    seen_cinema_ids.add(row_cinema["id"])
+                    official_links.append((str(row_cinema["nome"]), source_url))
+        if len(official_links) == 1:
+            official_links = [("Sito ufficiale", official_links[0][1])]
+        else:
+            official_links = [
+                (f"Sito {name}", url) for name, url in official_links
+            ]
         film_cards.append(
             film_card(
                 film,
@@ -2799,6 +2828,7 @@ def render_page(
                 in_sala=schedule["has_today"],
                 city_keys=city_keys,
                 remove_at=remove_at,
+                official_links=official_links,
             )
         )
 
