@@ -1,0 +1,718 @@
+
+<!doctype html>
+
+<html lang="it-it">
+
+<head>
+    <meta charset="utf-8">
+	<title>Giardino</title>
+	<link href="/templates/frontend/favicon.ico" rel="icon" type="image/vnd.microsoft.icon">
+<link href="/media/vendor/joomla-custom-elements/css/joomla-alert.min.css?0.4.1" rel="stylesheet">
+	<link href="/plugins/system/gdpr/assets/css/cookieconsent.min.css?89dfdd" rel="stylesheet">
+	<link href="/plugins/system/gdpr/assets/css/cookieconsentgooglecmp.min.css?89dfdd" rel="stylesheet">
+	<link href="/plugins/system/gdpr/assets/css/cookieconsent.xtd.min.css?89dfdd" rel="stylesheet">
+	<link href="/plugins/system/gdpr/assets/css/jquery.fancybox.min.css?89dfdd" rel="stylesheet">
+	<link href="/media/plg_system_jcepro/site/css/content.min.css?86aa0286b6232c4a5b58f892ce080277" rel="stylesheet">
+	<style>div.cc-window.cc-floating{max-width:24em}@media(max-width: 639px){div.cc-window.cc-floating:not(.cc-center){max-width: none}}div.cc-window, span.cc-cookie-settings-toggler, span.cc-cookie-domains-toggler{font-size:16px}div.cc-revoke{font-size:16px}div.cc-settings-label,span.cc-cookie-settings-toggle{font-size:14px}div.cc-window.cc-banner{padding:1em 1.8em}div.cc-window.cc-floating{padding:2em 1.8em}input.cc-cookie-checkbox+span:before, input.cc-cookie-checkbox+span:after{border-radius:1px}div.cc-center,div.cc-floating,div.cc-checkbox-container,div.gdpr-fancybox-container div.fancybox-content,ul.cc-cookie-category-list li,fieldset.cc-service-list-title legend{border-radius:10px}div.cc-window a.cc-btn,span.cc-cookie-settings-toggle{border-radius:5px}</style>
+	<style>body,body.gdpr-prevent-scrolling{overflow:auto}div.cc-center{position:fixed;margin-top:0!important}</style>
+	<style>div.cc-checkboxes-container input.cc-cookie-checkbox+span,fieldset.cc-cookie-list-title .gdpr_cookie_switcher label.gdpr_onoffswitch-label{border-radius:15px}div.cc-checkboxes-container input.cc-cookie-checkbox+span::before{border-radius:10px;height:14px;bottom: 2px;width:14px}fieldset.cc-cookie-list-title .gdpr_cookie_switcher span.gdpr_onoffswitch-switch{border-radius:10px;height:14px;top:2px;right:3px}fieldset.cc-cookie-list-title .gdpr_onoffswitchcookie.gdpr_cookie_switcher.disabled .gdpr_onoffswitch-switch{right:25px}div.cc-checkboxes-container input.cc-cookie-checkbox:checked+span::before{left:8px}div.cc-checkboxes-container input.cc-cookie-checkbox+span::before{left:3px}div.gdpr-component-view span.cc-checkboxes-placeholder,div.gdpr-component-view div.cc-checkboxes-container input.cc-cookie-checkbox+span::before{border-radius:10px}div.gdpr-component-view div.cc-checkboxes-container input.cc-cookie-checkbox+span::before{height: 14px;bottom: 2px;left:3px}div.gdpr-component-view div.cc-checkboxes-container input.cc-cookie-checkbox:checked+span::before{transform:translateX(22px)}</style>
+	<style>div.gdprlock-placeholder-text,div.gdprcookielock-placeholder-text{color:#000000}</style>
+<script src="/media/vendor/jquery/js/jquery.min.js?3.7.1"></script>
+	<script src="/media/legacy/js/jquery-noconflict.min.js?504da4"></script>
+	<script src="/media/mod_menu/js/menu.min.js?89dfdd" type="module"></script>
+	<script type="application/json" class="joomla-script-options new">{"joomla.jtext":{"ERROR":"Errore","MESSAGE":"Messaggio","NOTICE":"Avviso","WARNING":"Attenzione","SUCCESS":"Success","JCLOSE":"Chiudi","JOK":"OK","JOPEN":"Apri"},"system.paths":{"root":"","rootFull":"https:\/\/www.appuntamentoalcinema.it\/","base":"","baseFull":"https:\/\/www.appuntamentoalcinema.it\/"},"csrf.token":"9d5afb9ec146e7f0b2b87fadef631e04"}</script>
+	<script src="/media/system/js/core.min.js?a3d8f8"></script>
+	<script src="/media/system/js/messages.min.js?9a4811" type="module"></script>
+	<script src="/plugins/system/gdpr/assets/js/jquery.fancybox.min.js?89dfdd" defer></script>
+	<script src="/plugins/system/gdpr/assets/js/cookieconsent.min.js?89dfdd" defer></script>
+	<script src="/plugins/system/gdpr/assets/js/init.js?89dfdd" defer></script>
+	<script src="/templates/frontend/js/functions.js?v=1798281078"></script>
+	<script src="/templates/frontend/js/ajax-film/script.js?v=1798281078"></script>
+	<script src="/templates/frontend/js/ajax-citta/script.js?v=1798281078"></script>
+	<script src="/templates/frontend/js/ajax-localita-sale/script.js?v=1798281078"></script>
+	<script src="/templates/frontend/js/logic.js?v=1798281078"></script>
+	<script src="/templates/frontend/js/tinyslider/tiny-slider.js"></script>
+	<script src="/templates/frontend/js/aos/aos.js"></script>
+	<script>var gdprConfigurationOptions = { complianceType: 'opt-out',
+																			  cookieConsentLifetime: 365,
+																			  cookieConsentSamesitePolicy: '',
+																			  cookieConsentSecure: 0,
+																			  cookieJoomlaSettings: 0,
+																			  cookieConsentDomain: '',
+																			  cookieConsentPath: '/',
+																			  disableFirstReload: 0,
+																	  		  blockJoomlaSessionCookie: 1,
+																			  blockExternalCookiesDomains: 1,
+																			  externalAdvancedBlockingModeCustomAttribute: '',
+																			  allowedCookies: '',
+																			  blockCookieDefine: 1,
+																			  autoAcceptOnNextPage: 0,
+																			  revokable: 1,
+																			  lawByCountry: 0,
+																			  checkboxLawByCountry: 0,
+																			  blockPrivacyPolicy: 1,
+																			  cacheGeolocationCountry: 1,
+																			  countryAcceptReloadTimeout: 1000,
+																			  usaCCPARegions: null,
+																			  countryEnableReload: 1,
+																			  customHasLawCountries: [""],
+																			  dismissOnScroll: 0,
+																			  dismissOnTimeout: 0,
+																			  containerSelector: 'html',
+																			  hideOnMobileDevices: 0,
+																			  autoFloatingOnMobile: 0,
+																			  autoFloatingOnMobileThreshold: 1024,
+																			  autoRedirectOnDecline: 0,
+																			  autoRedirectOnDeclineLink: '',
+																			  showReloadMsg: 0,
+																			  showReloadMsgText: 'Applying preferences and reloading the page...',
+																			  showConsentID: 0,
+																			  defaultClosedToolbar: 0,
+																			  toolbarLayout: 'basic-close-header',
+																			  toolbarTheme: 'edgeless',
+																			  toolbarButtonsTheme: 'decline_first',
+																			  revocableToolbarTheme: 'basic',
+																			  toolbarPosition: 'center',
+																			  toolbarCenterTheme: 'extended',
+																			  revokePosition: 'revoke-bottom-right',
+																			  toolbarPositionmentType: 0,
+																			  positionCenterSimpleBackdrop: 1,
+																			  positionCenterBlurEffect: 1,
+																			  positionCenterBlurEffectAlwaysFirstVisit: 0,
+																			  preventPageScrolling: 1,
+																			  popupEffect: 'fade',
+																			  popupBackground: '#000000',
+																			  popupText: '#ffffff',
+																			  popupLink: '#ffffff',
+																			  buttonBackground: '#ffffff',
+																			  buttonBorder: '#ffffff',
+																			  buttonText: '#000000',
+																			  highlightOpacity: '100',
+																			  highlightBackground: '#333333',
+																			  highlightBorder: '#ffffff',
+																			  highlightText: '#ffffff',
+																			  highlightDismissBackground: '#333333',
+																		  	  highlightDismissBorder: '#ffffff',
+																		 	  highlightDismissText: '#ffffff',
+																			  autocenterRevokableButton: 0,
+																			  hideRevokableButton: 0,
+																			  hideRevokableButtonOnscroll: 0,
+																			  customRevokableButton: 0,
+																			  customRevokableButtonAction: 0,
+																			  headerText: 'Cookie utilizzati sul sito!',
+																			  messageText: 'Questo Sito utilizza cookie tecnici che non identificano l\'Utente e cookie di \"terze parti\". Non consentendo l\'uso dei cookie alcune funzionalità del sito potrebbero risultare compromesse. Per maggiori informazioni vai sui link in basso',
+																			  denyMessageEnabled: 0, 
+																			  denyMessage: 'Hai rifiutato i cookie, per garantire la migliore esperienza su questo sito acconsenti all\'utilizzo dei cookie.',
+																			  placeholderBlockedResources: 1, 
+																			  placeholderBlockedResourcesAction: 'open',
+																	  		  placeholderBlockedResourcesText: 'Questo contenuto è fornito da un servizio esterno. Accetta i cookie per visualizzarlo.',
+																			  placeholderIndividualBlockedResourcesText: 'You must accept cookies from {domain} and reload the page to view this content',
+																			  placeholderIndividualBlockedResourcesAction: 0,
+																			  placeholderOnpageUnlock: 1,
+																			  scriptsOnpageUnlock: 0,
+																			  autoDetectYoutubePoster: 0,
+																			  autoDetectYoutubePosterApikey: 'AIzaSyAV_WIyYrUkFV1H8OKFYG8wIK8wVH9c82U',
+																			  dismissText: 'Ignora!',
+																			  allowText: 'CONSENTI COOKIE',
+																			  denyText: 'RIFIUTA',
+																			  cookiePolicyLinkText: 'Cookie Policy',
+																			  cookiePolicyLink: '/cookie-policy',
+																			  cookiePolicyRevocableTabText: 'Cookie Policy',
+																			  cookiePolicyRevocableTabIcon: 'text',
+																			  cookiePolicyRevocableTabIconCustom: '',
+																			  privacyPolicyLinkText: 'Privacy Policy',
+																			  privacyPolicyLink: '/privacy-policy',
+																			  googleCMPTemplate: 1,
+																			  enableGdprBulkConsent: 0,
+																			  displayBulkConsentDomains: 0,
+																			  bulkConsentDomains: [""],
+																			  enableCustomScriptExecGeneric: 0,
+																			  customScriptExecGeneric: '',
+																			  categoriesCheckboxTemplate: 'cc-checkboxes-light',
+																			  toggleCookieSettings: 1,
+																			  toggleCookieSettingsLinkedView: 0,
+																			  toggleCookieSettingsButtonsArea: 0,
+ 																			  toggleCookieSettingsLinkedViewSefLink: '/component/gdpr/',
+																	  		  toggleCookieSettingsText: '<span class="cc-cookie-settings-toggle" role="button" tabindex="0">Settings <span class="cc-cookie-settings-toggler">&#x2191;</span></span>',
+																			  toggleCookieSettingsButtonBackground: '#333333',
+																			  toggleCookieSettingsButtonBorder: '#ffffff',
+																			  toggleCookieSettingsButtonText: '#ffffff',
+																			  showLinks: 1,
+																			  blankLinks: '_blank',
+																			  autoOpenPrivacyPolicy: 0,
+																			  openAlwaysDeclined: 0,
+																			  cookieSettingsLabel: 'Cookie settings:',
+															  				  cookieSettingsDesc: 'Choose which kind of cookies you want to disable by clicking on the checkboxes. Click on a category name for more informations about used cookies.',
+																			  cookieCategory1Enable: 1,
+																			  cookieCategory1Name: 'Necessari',
+																			  cookieCategory1Locked: 1,
+																			  cookieCategory2Enable: 1,
+																			  cookieCategory2Name: 'Preferenze',
+																			  cookieCategory2Locked: 0,
+																			  cookieCategory3Enable: 1,
+																			  cookieCategory3Name: 'Statistiche',
+																			  cookieCategory3Locked: 0,
+																			  cookieCategory4Enable: 1,
+																			  cookieCategory4Name: 'Marketing',
+																			  cookieCategory4Locked: 0,
+																			  cookieCategoriesDescriptions: {categoryReadMore: 'Apri Impostazioni Categoria',cat1:'I cookie necessari aiutano a rendere utilizzabile un sito Web abilitando funzioni di base come la navigazione della pagina e l\'accesso alle aree protette del sito Web. Il sito web non può funzionare correttamente senza questi cookie.',cat2:'I cookie di preferenza consentono a un sito Web di ricordare informazioni che modificano il modo in cui il sito Web si comporta o appare, come la tua lingua preferita o la regione in cui ti trovi. ',cat3:'I cookie statistici aiutano i proprietari dei siti Web a comprendere come i visitatori interagiscono con i siti Web raccogliendo e riportando informazioni in modo anonimo. ',cat4:'I cookie di marketing vengono utilizzati per tracciare i visitatori attraverso i siti web. L\'intenzione è quella di visualizzare annunci pertinenti e coinvolgenti per il singolo utente e quindi più preziosi per editori e inserzionisti di terze parti.'},
+																			  alwaysReloadAfterCategoriesChange: 0,
+																			  preserveLockedCategories: 0,
+																			  declineButtonBehavior: 'hard',
+																			  honorGpc: 0,
+																			  blockCheckedCategoriesByDefault: 0,
+																			  reloadOnfirstDeclineall: 0,
+																			  trackExistingCheckboxSelectors: '',
+															  		  		  trackExistingCheckboxConsentLogsFormfields: 'name,email,subject,message',
+																			  allowallShowbutton: 0,
+																			  allowallText: 'Allow all cookies',
+																			  allowallButtonBackground: '#ffffff',
+																			  allowallButtonBorder: '#ffffff',
+																			  allowallButtonText: '#000000',
+																			  allowallButtonTimingAjax: 'fast',
+																			  includeAcceptButton: 0,
+																			  includeDenyButton: 0,
+																			  trackConsentDate: 0,
+																			  execCustomScriptsOnce: 1,
+																			  optoutIndividualResources: 0,
+																			  blockIndividualResourcesServerside: 0,
+																			  disableSwitchersOptoutCategory: 0,
+																			  autoAcceptCategories: 0,
+																			  allowallIndividualResources: 1,
+																			  blockLocalStorage: 0,
+																			  blockSessionStorage: 0,
+																			  externalAdvancedBlockingModeTags: 'iframe,script,img,source,link',
+																			  enableCustomScriptExecCategory1: 0,
+																			  customScriptExecCategory1: '',
+																			  enableCustomScriptExecCategory2: 0,
+																			  customScriptExecCategory2: '',
+																			  enableCustomScriptExecCategory3: 0,
+																			  customScriptExecCategory3: '',
+																			  enableCustomScriptExecCategory4: 0,
+																			  customScriptExecCategory4: '',
+																			  enableCustomDeclineScriptExecCategory1: 0,
+																			  customScriptDeclineExecCategory1: '',
+																			  enableCustomDeclineScriptExecCategory2: 0,
+																			  customScriptDeclineExecCategory2: '',
+																			  enableCustomDeclineScriptExecCategory3: 0,
+																			  customScriptDeclineExecCategory3: '',
+																			  enableCustomDeclineScriptExecCategory4: 0,
+																			  customScriptDeclineExecCategory4: '',
+																			  enableCMPPreferences: 0,
+																			  enableGTMEventsPreferences: 0,
+																			  enableCMPStatistics: 0,
+																			  enableGTMEventsStatistics: 0,
+																			  enableCMPAds: 0,
+																			  enableUETAds: 0,
+																			  enableGTMEventsAds: 0,
+																			  enableClarityAnalytics: 0,
+                                                                              enableClarityAds: 0,
+																			  fancyboxAlwaysBody: 0,
+																			  debugMode: 0
+																		};var gdpr_ajax_livesite='https://www.appuntamentoalcinema.it/';var gdpr_enable_log_cookie_consent=1;</script>
+	<script>var gdprUseCookieCategories=1;var gdpr_ajaxendpoint_cookie_category_desc='https://www.appuntamentoalcinema.it/index.php?option=com_gdpr&task=user.getCookieCategoryDescription&format=raw';</script>
+	<script>var gdprJSessCook='896a234b3ceaece2de96ce8f5015eafc';var gdprJSessVal='6874pon7evh7sr3qaau360mi9q';var gdprJAdminSessCook='65d30aa6305e8159b4f5a486cb107f8a';var gdprPropagateCategoriesSession=1;var gdprAlwaysPropagateCategoriesSession=0;var gdprAlwaysCheckCategoriesSession=0;</script>
+	<script>var gdprFancyboxWidth=700;var gdprFancyboxHeight=800;var gdprCloseText='Chiudi';</script>
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5">
+    <link rel="apple-touch-icon" sizes="57x57" href="/templates/frontend/images/favicon/apple-icon-57x57.png">
+    <link rel="apple-touch-icon" sizes="60x60" href="/templates/frontend/images/favicon/apple-icon-60x60.png">
+    <link rel="apple-touch-icon" sizes="72x72" href="/templates/frontend/images/favicon/apple-icon-72x72.png">
+    <link rel="apple-touch-icon" sizes="76x76" href="/templates/frontend/images/favicon/apple-icon-76x76.png">
+    <link rel="apple-touch-icon" sizes="114x114" href="/templates/frontend/images/favicon/apple-icon-114x114.png">
+    <link rel="apple-touch-icon" sizes="120x120" href="/templates/frontend/images/favicon/apple-icon-120x120.png">
+    <link rel="apple-touch-icon" sizes="144x144" href="/templates/frontend/images/favicon/apple-icon-144x144.png">
+    <link rel="apple-touch-icon" sizes="152x152" href="/templates/frontend/images/favicon/apple-icon-152x152.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/templates/frontend/images/favicon/apple-icon-180x180.png">
+    <link rel="icon" type="image/png" sizes="192x192"
+          href="/templates/frontend/images/favicon/android-icon-192x192.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="/templates/frontend/images/favicon/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="96x96" href="/templates/frontend/images/favicon/favicon-96x96.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="/templates/frontend/images/favicon/favicon-16x16.png">
+    <link rel="manifest" href="/templates/frontend/images/favicon/manifest.json">
+
+
+    <!-- IMPORTAZIONE FONTAWESOME 6.2.0 -->
+
+    <!-- Solo gli stili usati nel sito: solid (anche le icone della paginazione in
+         normalize.scss), brands (menu social) e thin (link della scheda film).
+         Non usati e rimossi: duotone, light, regular, sharp-solid -->
+    <link rel="stylesheet" type="text/css" href="https://cdn.makenext.it/fontawesome/css/fontawesome.min.css">
+    <link rel="stylesheet" type="text/css" href="https://cdn.makenext.it/fontawesome/css/brands.min.css">
+    <link rel="stylesheet" type="text/css" href="https://cdn.makenext.it/fontawesome/css/solid.min.css">
+    <link rel="stylesheet" type="text/css" href="https://cdn.makenext.it/fontawesome/css/thin.min.css">
+    <link href="https://cdn.jsdelivr.net/npm/magnific-popup@1.2.0/dist/magnific-popup.min.css" rel="stylesheet">
+
+    <link rel="stylesheet" type="text/css" href="/templates/frontend/css/template.css?v=1798281078">
+    <link rel="stylesheet" type="text/css"
+          href="/templates/frontend/css/tinyslider/tiny-slider.css?v=1798281078">
+    <link rel="stylesheet" type="text/css" href="/templates/frontend/css/aos/aos.css?v=1798281078">
+<!-- MakeNext OpenGraph -->
+<meta property="og:site_name" content="Appuntamento Al Cinema">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Giardino">
+<meta property="og:url" content="https://www.appuntamentoalcinema.it/sale-cinematografiche/giardino">
+<meta property="og:locale" content="it_IT">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Giardino">
+</head>
+
+<body class="site sale-cinematografiche  sala id- sale-cinematografiche">
+
+<div id="menu-top" class="menu-top-mobile-contenitore">
+    <div class="menu-top-mobile">
+        <div class="moduletable menu-principale">
+        <ul class="mod-menu mod-list nav ">
+<li class="nav-item item-790"><a href="/in-sala">IN SALA</a></li><li class="nav-item item-791"><a href="/prossimamente">PROSSIMAMENTE</a></li><li class="nav-item item-793"><a href="/archivio">ARCHIVIO</a></li><li class="nav-item item-794"><a href="/film-italiani">FILM ITALIANI</a></li></ul>
+</div>
+
+    </div>
+</div>
+
+<div class="header-contenitore larghezza-contenitore">
+    <div class="header larghezza-base">
+        <div class="top">
+            <div class="menu-social">
+                <div class="moduletable frase-header">
+            <div class="mod-banners bannergroup">
+        
+                    <div class="banneritem-contenitore">
+                <div class="mod-banners__item banneritem">
+                                                                                <!--IMMAGINE -->
+                                        <!-- DESCRIZIONE -->
+                    
+                    <!-- CODICE -->
+                                            <div class="codice">
+                            <h3>APPUNTAMENTO AL CINEMA è a cura di ANICA Associazione Nazionale Industrie Cinematografiche Audiovisive Digitali</h3>                        </div>
+                    
+
+                                    </div>
+            </div>
+            </div>
+    <!-- LINK MODULO -->
+</div>
+
+                <div class="moduletable social">
+        <ul class="mod-menu mod-list nav ">
+<li class="nav-item item-112"><a href="https://www.facebook.com/Appuntamento-al-Cinema-1547700628843461/" target="_blank" rel="noopener noreferrer"><span class="p-2 fa-brands fa-facebook-square" aria-hidden="true"></span><span class="visually-hidden">Facebook</span></a></li></ul>
+</div>
+
+            </div>
+
+            <div class="cerca">
+                <div class="moduletable cerca">
+        <ul class="mod-menu mod-list nav ">
+<li class="nav-item item-932 active"><span class="mod-menu__heading nav-header "><span class="p-2 fa-solid fa-magnifying-glass" aria-hidden="true"></span>Cerca</span>
+</li></ul>
+</div>
+
+            </div>
+            <div class="frase-header-mobile">
+                <div class="moduletable frase-header">
+            <div class="mod-banners bannergroup">
+        
+                    <div class="banneritem-contenitore">
+                <div class="mod-banners__item banneritem">
+                                                                                <!--IMMAGINE -->
+                                        <!-- DESCRIZIONE -->
+                    
+                    <!-- CODICE -->
+                                            <div class="codice">
+                            <h3>APPUNTAMENTO AL CINEMA è a cura di ANICA Associazione Nazionale Industrie Cinematografiche Audiovisive Digitali</h3>                        </div>
+                    
+
+                                    </div>
+            </div>
+            </div>
+    <!-- LINK MODULO -->
+</div>
+
+            </div>
+        </div>
+        <div class="bottom">
+            <div class="logo">
+                <a href="/">
+                    <img src="/templates/frontend/images/logo.png" alt="Appuntamento al Cinema - Home"/>
+                </a>
+            </div>
+
+            <div class="menu-principale">
+                <div class="moduletable menu-principale">
+        <ul class="mod-menu mod-list nav ">
+<li class="nav-item item-790"><a href="/in-sala">IN SALA</a></li><li class="nav-item item-791"><a href="/prossimamente">PROSSIMAMENTE</a></li><li class="nav-item item-793"><a href="/archivio">ARCHIVIO</a></li><li class="nav-item item-794"><a href="/film-italiani">FILM ITALIANI</a></li></ul>
+</div>
+
+            </div>
+
+            <div class="logo-anica">
+                <a href="https://www.anica.it" target="_blank">
+                    <img src="/templates/frontend/images/logo-anica.png" alt="ANICA"/>
+                </a>
+            </div>
+
+            <div id="hamburger" class="hamburger">
+                <i class="fa-solid fa-bars"></i>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="altezza-header"></div>
+
+<main id="contenuto">
+
+
+
+
+
+
+
+    <div class="contenuti-contenitore larghezza-contenitore">
+        <div class="contenuti larghezza-base">
+            <div id="system-message-container" aria-live="polite"></div>
+
+            <div class="sala-cinematografica">
+    <div class="page-header">
+        <h1>Giardino</h1>
+    </div>
+
+    <div class="autocomplete-container">
+        <input type="text" id="cittaInput" placeholder="Digita il nome di una città italiana..." autocomplete="off" aria-label="Cerca i cinema di una città">
+        <div id="suggestions" class="suggestions"></div>
+    </div>
+
+    <div class="sx">
+        <div class="sala-info">
+                            <div class="sala-address">
+                    <address>
+                        Corso Vittorio Veneto                                                Pozzallo                                                    (Ragusa)
+                                                                            Sicilia                                            </address>
+                </div>
+            
+                    </div>
+        <div class="mappa">
+                <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <style>
+        /* Il popup e bianco: colori espliciti per non ereditare quelli del sito */
+        .mappa-cinema .maplibregl-popup-content { color: #283164; font-size: 14px; line-height: 1.4; }
+        .mappa-cinema .maplibregl-popup-content a { color: #8B3042; text-decoration: underline; }
+        .mappa-cinema .maplibregl-popup-close-button { color: #283164; font-size: 18px; }
+    </style>
+    <script>
+        (function () {
+            var STILE_MAPPA = 'https://tiles.openfreemap.org/styles/liberty';
+            var PIN_SVG = '<svg width="25" height="41" viewBox="0 0 25 41" xmlns="http://www.w3.org/2000/svg"><path fill="#8B3042" stroke="#fff" stroke-width="2" d="M12.5,41 C12.5,41 25,25 25,12.5 C25,5.6 19.4,0 12.5,0 C5.6,0 0,5.6 0,12.5 C0,25 12.5,41 12.5,41 Z"/><circle fill="#fff" cx="12.5" cy="12.5" r="5"/></svg>';
+            var ZOOM_SINGOLO = 13;
+            var ZOOM_MASSIMO_ADATTAMENTO = 15;
+            // Area navigabile: Italia con un piccolo margine (lng/lat sud-ovest, nord-est)
+            var LIMITI_ITALIA = [[4.5, 34.5], [20.5, 48.0]];
+            // Etichette in italiano, con ripiego sul nome in caratteri latini e poi su quello locale
+            var NOME_ITALIANO = ['coalesce', ['get', 'name:it'], ['get', 'name:latin'], ['get', 'name']];
+            // Il popup si apre sopra la punta del pin (alto 41px)
+            var OFFSET_POPUP = {
+                'top': [0, 0], 'top-left': [0, 0], 'top-right': [0, 0],
+                'bottom': [0, -41], 'bottom-left': [0, -41], 'bottom-right': [0, -41],
+                'left': [12, -25], 'right': [-12, -25]
+            };
+
+            // Contenuto del popup costruito via DOM: nessun problema con apostrofi o HTML nei dati
+            function contenutoPopup(cinema) {
+                var box = document.createElement('div');
+                box.className = 'mappa-cinema-popup';
+
+                var nome = document.createElement('strong');
+                nome.textContent = cinema.name;
+                box.appendChild(nome);
+
+                if (cinema.address) {
+                    box.appendChild(document.createElement('br'));
+                    box.appendChild(document.createTextNode(cinema.address));
+                }
+
+                box.appendChild(document.createElement('br'));
+                var link = document.createElement('a');
+                link.href = cinema.link;
+                link.textContent = 'Vedi dettagli';
+                box.appendChild(link);
+
+                return box;
+            }
+
+            // Lo stile OpenFreeMap mostra i nomi in inglese: si sostituiscono con
+            // quelli italiani in tutti i livelli di testo che usano il nome del luogo
+            function etichetteInItaliano(map) {
+                map.getStyle().layers.forEach(function (layer) {
+                    if (layer.type !== 'symbol') {
+                        return;
+                    }
+                    var testo = map.getLayoutProperty(layer.id, 'text-field');
+                    if (testo && JSON.stringify(testo).indexOf('name') !== -1) {
+                        map.setLayoutProperty(layer.id, 'text-field', NOME_ITALIANO);
+                    }
+                });
+            }
+
+            function elementoPin(cinema) {
+                var el = document.createElement('div');
+                el.className = 'custom-cinema-marker';
+                el.style.width = '25px';
+                el.style.height = '41px';
+                el.style.cursor = 'pointer';
+                el.title = cinema.name;
+                el.innerHTML = PIN_SVG;
+                return el;
+            }
+
+            // Adatta la vista ai marker indicati
+            function adattaVista(map, markers, anima) {
+                if (markers.length === 0) {
+                    return;
+                }
+                if (markers.length === 1) {
+                    map.easeTo({center: markers[0].getLngLat(), zoom: ZOOM_SINGOLO, duration: anima ? 500 : 0});
+                    return;
+                }
+                var bounds = new maplibregl.LngLatBounds();
+                markers.forEach(function (marker) {
+                    bounds.extend(marker.getLngLat());
+                });
+                map.fitBounds(bounds, {padding: 40, maxZoom: ZOOM_MASSIMO_ADATTAMENTO, duration: anima ? 500 : 0});
+            }
+
+            function creaMappa(config) {
+                var elemento = document.getElementById(config.id);
+                if (!elemento || elemento.getAttribute('data-mappa-creata')) {
+                    return;
+                }
+
+                // Libreria non caricata (CDN irraggiungibile) o WebGL non disponibile:
+                // si nasconde il riquadro, l'elenco dei cinema resta utilizzabile.
+                // (maplibregl.supported() non esiste piu da MapLibre 3: un browser
+                // senza WebGL fa fallire il costruttore, gestito dal try/catch sotto)
+                if (typeof maplibregl === 'undefined') {
+                    elemento.style.display = 'none';
+                    return;
+                }
+                elemento.setAttribute('data-mappa-creata', '1');
+
+                var map;
+                try {
+                    map = new maplibregl.Map({
+                        container: elemento,
+                        style: STILE_MAPPA,
+                        center: [config.cinemas[0].lng, config.cinemas[0].lat],
+                        zoom: ZOOM_SINGOLO,
+                        maxBounds: LIMITI_ITALIA,
+                        cooperativeGestures: true
+                    });
+                } catch (e) {
+                    elemento.style.display = 'none';
+                    return;
+                }
+                map.addControl(new maplibregl.NavigationControl({showCompass: false}), 'top-right');
+                map.addControl(new maplibregl.FullscreenControl(), 'top-right');
+                map.on('style.load', function () {
+                    etichetteInItaliano(map);
+                });
+
+                var markersPerRef = {};
+                var tuttiMarker = [];
+
+                config.cinemas.forEach(function (cinema) {
+                    var popup = new maplibregl.Popup({offset: OFFSET_POPUP, maxWidth: '260px'})
+                        .setDOMContent(contenutoPopup(cinema));
+                    var marker = new maplibregl.Marker({element: elementoPin(cinema), anchor: 'bottom'})
+                        .setLngLat([cinema.lng, cinema.lat])
+                        .setPopup(popup)
+                        .addTo(map);
+                    // Accessibilita: il pin e un controllo (apre il popup) con il nome del cinema;
+                    // impostati dopo la creazione perche MapLibre assegna un aria-label generico
+                    marker.getElement().setAttribute('role', 'button');
+                    marker.getElement().setAttribute('aria-label', cinema.name);
+                    markersPerRef[cinema.ref] = marker;
+                    tuttiMarker.push(marker);
+                });
+
+                adattaVista(map, tuttiMarker, false);
+
+                function mostra(marker, visibile) {
+                    if (!visibile && marker.getPopup().isOpen()) {
+                        marker.togglePopup();
+                    }
+                    marker.getElement().style.display = visibile ? '' : 'none';
+                }
+
+                // API usata dal filtro dell'elenco cinema
+                var api = {
+                    map: map,
+                    markers: markersPerRef,
+                    // refs: reference_id da mostrare; null = mostra tutti
+                    filtra: function (refs) {
+                        var visibili = [];
+                        var daMostrare = {};
+                        if (refs !== null) {
+                            refs.forEach(function (ref) {
+                                daMostrare[ref] = true;
+                            });
+                        }
+                        Object.keys(markersPerRef).forEach(function (ref) {
+                            var visibile = refs === null || daMostrare[ref] === true;
+                            mostra(markersPerRef[ref], visibile);
+                            if (visibile) {
+                                visibili.push(markersPerRef[ref]);
+                            }
+                        });
+                        adattaVista(map, visibili, true);
+                        return visibili.length;
+                    }
+                };
+
+                if (!window.aacMappaCinema) {
+                    window.aacMappaCinema = api;
+                    document.dispatchEvent(new CustomEvent('aac:mappa-cinema-pronta', {detail: api}));
+                }
+            }
+
+            window.aacCreaMappaCinema = function (config) {
+                if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', function () {
+                        creaMappa(config);
+                    });
+                } else {
+                    creaMappa(config);
+                }
+            };
+        })();
+    </script>
+    
+    <!-- Container mappa -->
+    <div id="mappa-location-3441" class="mappa-cinema" style="height: 400px; width: 100%; border-radius: 8px; overflow: hidden;"></div>
+
+    <script>
+        window.aacCreaMappaCinema({
+            id: "mappa-location-3441",
+            cinemas: [{"ref":"3441","lat":36.72388,"lng":14.841435,"name":"Giardino","address":"Corso Vittorio Veneto, Pozzallo","link":"\/sale-cinematografiche\/giardino"}]        });
+    </script>
+
+
+        </div>
+    </div>
+
+    <div class="dx">
+        <div class="programmazione">
+            <h2>IN PROGRAMMAZIONE</h2>
+
+                            <div class="lista-film">
+                                                                    <div class="film">
+                            <div class="locandina">
+                                                                    <a href="/film/avengers-doomsday">
+                                                                                    <img src="/multimedia/images/film/media/avengers doomsday_i_cf_opekaw014560_cf_f/thumb/loc_avengers-1000.jpg"
+                                                 alt="Locandina Avengers: Doomsday"/>
+                                                                            </a>
+                                                            </div>
+
+                            <div class="film-info">
+                                <h3 class="film-title">
+                                    <a href="/film/avengers-doomsday">
+                                        Avengers: Doomsday                                    </a>
+                                </h3>
+
+                                <!-- SEZIONE ORARI -->
+                                                                    <div class="film-orari">
+                                        <p><strong>Orari:</strong>
+                                            <strong>15.30, 18.00, 21.00</strong>                                        </p>
+                                    </div>
+                                
+                                                                    <div class="film-cast">
+                                        <p>Regia di: <a href="/biografie/anthony-russo">Anthony Russo</a> e <a href="/biografie/joe-russo">Joe Russo</a></p>
+                                        <p>Con: <a href="/biografie/robert-downey-jr">Robert Downey jr.</a> e <a href="/biografie/chris-evans">Chris Evans</a> e <a href="/biografie/chris-hemsworth">Chris Hemsworth</a></p>
+                                        <p>Distributore <a href="/biografie/the-walt-disney-company-italia">The Walt Disney Company Italia</a></p>
+                                    </div>
+                                
+
+                            </div>
+                        </div>
+                                    </div>
+                    </div>
+    </div>
+</div>
+                    </div>
+    </div>
+
+
+
+
+
+
+
+
+
+</main>
+
+<div class="footer-contenitore larghezza-contenitore">
+    <div class="footer larghezza-base">
+        <div class="footer-top">
+            <div class="moduletable frase-header">
+            <div class="mod-banners bannergroup">
+        
+                    <div class="banneritem-contenitore">
+                <div class="mod-banners__item banneritem">
+                                                                                <!--IMMAGINE -->
+                                        <!-- DESCRIZIONE -->
+                    
+                    <!-- CODICE -->
+                                            <div class="codice">
+                            <h3>APPUNTAMENTO AL CINEMA è a cura di ANICA Associazione Nazionale Industrie Cinematografiche Audiovisive Digitali</h3>                        </div>
+                    
+
+                                    </div>
+            </div>
+            </div>
+    <!-- LINK MODULO -->
+</div>
+
+            
+        </div>
+        <div class="moduletable menu-principale">
+        <ul class="mod-menu mod-list nav ">
+<li class="nav-item item-790"><a href="/in-sala">IN SALA</a></li><li class="nav-item item-791"><a href="/prossimamente">PROSSIMAMENTE</a></li><li class="nav-item item-793"><a href="/archivio">ARCHIVIO</a></li><li class="nav-item item-794"><a href="/film-italiani">FILM ITALIANI</a></li></ul>
+</div>
+
+        <div class="footer-bottom">
+            <div class="moduletable ">
+        <ul class="mod-menu mod-list nav ">
+<li class="nav-item item-1129"><a href="https://www.anica.it/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a></li><li class="nav-item item-1130"><a href="/cookie-policy">Cookie Policy</a></li><li class="nav-item item-1131"><a href="/banners">I banner Appuntamento al Cinema</a></li></ul>
+</div>
+
+        </div>
+        <div class="logo-footer">
+            <a href="/">
+                <img src="/templates/frontend/images/logo-footer.png" alt="Appuntamento al Cinema - Home"/>
+            </a>
+        </div>
+        <div class="footer-dx">
+            <div class="moduletable ">
+        
+<div id="mod-custom116" class="mod-custom custom">
+    <p>Viale Regina Margherita, 286<br />00198 Roma<br />Tel <a href="tel:+39064425961" target="_blank">+39 06 4425961<br /></a>Codice fiscale: 80114370580<br />PEC: <a href="mailto:anica@pec-anica.it">anica@pec-anica.it</a></p></div>
+</div>
+
+            <div class="moduletable social">
+        <ul class="mod-menu mod-list nav ">
+<li class="nav-item item-112"><a href="https://www.facebook.com/Appuntamento-al-Cinema-1547700628843461/" target="_blank" rel="noopener noreferrer"><span class="p-2 fa-brands fa-facebook-square" aria-hidden="true"></span><span class="visually-hidden">Facebook</span></a></li></ul>
+</div>
+
+        </div>
+    </div>
+</div>
+<div class="privacy-contenitore larghezza-contenitore">
+    <div class="privacy larghezza-base">
+        
+    </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/magnific-popup@1.2.0/dist/jquery.magnific-popup.min.js"></script>
+
+</body>
+
+</html>

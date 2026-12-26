@@ -1,5 +1,6 @@
 import unittest
 from datetime import date, datetime
+from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from zoneinfo import ZoneInfo
@@ -14,11 +15,13 @@ from scripts.update_site import (
     _auth_mode,
     _search_and_fetch,
     extract_card_candidates,
+    fetch_appuntamento_programme,
     fetch_json,
     fold,
     load_programme_films,
     merge_programme,
     normalize_tmdb_key,
+    parse_appuntamento_html,
     personal_payload,
     render_page,
     search_tmdb_result,
@@ -685,10 +688,6 @@ class TmdbKeyHandlingTests(unittest.TestCase):
         self.assertNotIn("eyJ-real-token", request.full_url)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class LocalityGuardTests(unittest.TestCase):
     def test_accepts_matching_header(self):
         check_source_locality(
@@ -707,11 +706,102 @@ class LocalityGuardTests(unittest.TestCase):
         check_source_locality(["anything"], None, "X", "http://x")
 
 
+class AppuntamentoHtmlParserTests(unittest.TestCase):
+    FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "anica_giardino.html"
+
+    def test_parses_live_giardino_fixture_films_times_and_locality(self):
+        html_doc = self.FIXTURE_PATH.read_text(encoding="utf-8")
+        label, prog = parse_appuntamento_html(
+            html_doc,
+            date(2026, 12, 26),
+            "Cine Teatro Giardino",
+            url="https://www.appuntamentoalcinema.it/sale-cinematografiche/giardino",
+            localita_tokens=["pozzallo", "corso vittorio veneto"],
+        )
+        self.assertEqual(label, "Cine Teatro Giardino")
+        self.assertIn("avengers doomsday", prog)
+        entry = prog["avengers doomsday"]
+        self.assertEqual(entry["title"], "Avengers: Doomsday")
+        self.assertFalse(entry["coming_soon"])
+        self.assertNotIn("orari_da_confermare", entry)
+        self.assertEqual(
+            entry["screenings"],
+            [
+                {
+                    "day": "Sabato",
+                    "date": "2026-12-26",
+                    "times": ["15:30", "18:00", "21:00"],
+                }
+            ],
+        )
+
+    def test_rejects_fixture_when_locality_tokens_do_not_match(self):
+        html_doc = self.FIXTURE_PATH.read_text(encoding="utf-8")
+        with self.assertRaises(UpdateError):
+            parse_appuntamento_html(
+                html_doc,
+                date(2026, 12, 26),
+                "Cine Teatro Giardino",
+                url="https://www.appuntamentoalcinema.it/sale-cinematografiche/giardino",
+                localita_tokens=["san giorgio delle pertiche", "via roma"],
+            )
+
+    def test_uses_map_metadata_and_keeps_film_without_orari(self):
+        html_doc = """
+        <html><body>
+        <script>
+          window.aacCreaMappaCinema({
+            mapId: 'mappa',
+            cinemas: [{"ref":"1290","lat":36.78,"lng":14.90,"name":"Diana","address":"Via Sozzi Olivo, 54, Ispica","link":"/sale-cinematografiche/diana"}]
+          });
+        </script>
+        <div class="programmazione">
+          <div class="lista-film">
+            <div class="film">
+              <div class="film-info">
+                <h3 class="film-title"><a href="/film/test">Film Senza Orari</a></h3>
+              </div>
+            </div>
+          </div>
+        </div>
+        </body></html>
+        """
+        _, prog = parse_appuntamento_html(
+            html_doc,
+            date(2026, 12, 26),
+            "Cinema Diana",
+            url="https://www.appuntamentoalcinema.it/sale-cinematografiche/diana",
+            localita_tokens=["ispica", "via sozzi"],
+        )
+        self.assertIn("film senza orari", prog)
+        entry = prog["film senza orari"]
+        self.assertEqual(entry["screenings"][0]["times"], [])
+        self.assertTrue(entry["orari_da_confermare"])
+
+    def test_fetch_appuntamento_uses_http_never_playwright(self):
+        html_doc = self.FIXTURE_PATH.read_text(encoding="utf-8")
+        with patch(
+            "scripts.update_site.sync_playwright",
+            side_effect=AssertionError("Playwright must not be called for ANICA"),
+        ), patch(
+            "scripts.update_site._fetch_appuntamento_html",
+            return_value=html_doc,
+        ) as mocked_fetch:
+            label, prog = fetch_appuntamento_programme(
+                "https://www.appuntamentoalcinema.it/sale-cinematografiche/giardino",
+                date(2026, 12, 26),
+                "Cine Teatro Giardino",
+                localita_tokens=["pozzallo", "corso vittorio veneto"],
+            )
+        mocked_fetch.assert_called_once()
+        self.assertEqual(label, "Cine Teatro Giardino")
+        self.assertIn("avengers doomsday", prog)
+
+
 class ManualProgrammeTests(unittest.TestCase):
     def test_merges_today_and_skips_past(self):
         import json
         import tempfile
-        from pathlib import Path
 
         entries = [{
             "cinema": "giardino", "title": "Avengers: Doomsday",
@@ -735,3 +825,7 @@ class ManualProgrammeTests(unittest.TestCase):
         self.assertEqual(len(screenings), 1)
         self.assertEqual(screenings[0]["times"], ["18:00", "21:00"])
         self.assertIn("avengers doomsday", programme)
+
+
+if __name__ == "__main__":
+    unittest.main()
