@@ -13,5 +13,21 @@
     ],
     "fonte": "OrariCinema (scheda Cinema Giardino Pozzallo, eventi strutturati 24/12) e Cinematlas, concordi; verificato il 2026-12-24",
     "nota": "La pagina ANICA/Appuntamento al Cinema del Giardino risultava vuota il 24/12/2026 pur con il film in sala (il 23/12 la stessa pagina ANICA e Cinematlas davano Doomsday 18:00/21:00 a Pozzallo). Integrazione manuale SOLO per il giorno verificato. Il 25/12 non e confermato da nessuna fonte letta il 24/12: non inserire senza verifica."
+  },
+  {
+    "cinema": "giardino",
+    "title": "Avengers: Doomsday",
+    "screenings": [
+      {
+        "date": "2026-12-26",
+        "times": [
+          "15:30",
+          "18:00",
+          "21:00"
+        ]
+      }
+    ],
+    "fonte": "ANICA/Appuntamento al Cinema (pagina Giardino, Corso Vittorio Veneto Pozzallo, letta via GET diretta con client requests ~/rae-prova) e OrariCinema (scheda Cinema Giardino Pozzallo, aggiornata oggi alle 07:00), concordi; verificato il 2026-12-26",
+    "nota": "Integrazione manuale SOLO per il 2026-12-26, verificata da due fonti concordi (ANICA GET diretta: 15.30/18.00/21.00; OrariCinema: 15:30/18:00/21:00). La pagina ANICA non e vuota con GET semplice: e il passaggio Playwright del generatore che la legge vuota. Non estendere ad altri giorni senza nuova verifica doppia."
   }
 ]
