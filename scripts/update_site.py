@@ -12,10 +12,12 @@ import sys
 import time
 import unicodedata
 from datetime import date, datetime, timedelta
+from html.parser import HTMLParser
+from http.cookiejar import CookieJar
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
-from urllib.request import Request, urlopen
+from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
 from zoneinfo import ZoneInfo
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
@@ -1762,20 +1764,15 @@ def fetch_telegram_programme(
     return cinema["nome"], by_title
 
 
-_AAC_SKIP_PREFIXES = (
-    "regia di ",
-    "titolo originale ",
-    "genere ",
-    "nazionalita ",
-    "anno ",
-    "distributore ",
-    "con ",
-    "durata ",
-    "guarda il trailer",
-    "trova il cinema",
-    "vai alla scheda",
-    "orari ",
-)
+_AAC_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
+}
 
 
 def check_source_locality(header_lines: list[str], tokens, label: str, url: str) -> None:
@@ -1800,96 +1797,263 @@ def check_source_locality(header_lines: list[str], tokens, label: str, url: str)
         )
 
 
-def fetch_appuntamento_programme(
-    url: str, today: date, label: str, localita_tokens=None
+def _extract_aac_map_cinemas(page_html: str) -> list[dict]:
+    """Extract the cinema list embedded in window.aacCreaMappaCinema(...)."""
+    match = re.search(
+        r"window\.aacCreaMappaCinema\(\s*\{.*?cinemas\s*:\s*(\[.*?\])\s*\}\s*\);",
+        page_html,
+        re.DOTALL,
+    )
+    if not match:
+        return []
+    try:
+        parsed = json.loads(match.group(1))
+        return parsed if isinstance(parsed, list) else []
+    except json.JSONDecodeError:
+        return []
+
+
+class _AacCinemaPageParser(HTMLParser):
+    """Stdlib HTMLParser for server-rendered appuntamentoalcinema.it pages."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.cinema_name: str | None = None
+        self.address: str | None = None
+        self.films: list[tuple[str, str]] = []
+
+        self._in_page_header = False
+        self._in_h1 = False
+        self._h1_buf: list[str] = []
+
+        self._in_address = False
+        self._addr_buf: list[str] = []
+
+        self._in_programmazione = False
+        self._prog_depth = 0
+
+        self._in_film = False
+        self._film_depth = 0
+        self._current_title = ""
+        self._current_orari = ""
+
+        self._in_film_title = False
+        self._title_buf: list[str] = []
+
+        self._in_orari = False
+        self._orari_depth = 0
+        self._orari_buf: list[str] = []
+
+    @staticmethod
+    def _classes(attrs: list[tuple[str, str | None]]) -> set[str]:
+        for k, v in attrs:
+            if k == "class" and v:
+                return set(v.split())
+        return set()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        classes = self._classes(attrs)
+
+        if tag == "div" and "page-header" in classes:
+            self._in_page_header = True
+        elif tag == "h1" and self._in_page_header and self.cinema_name is None:
+            self._in_h1 = True
+            self._h1_buf = []
+        elif tag == "address" and self.address is None:
+            self._in_address = True
+            self._addr_buf = []
+
+        if tag == "div" and "programmazione" in classes and not self._in_programmazione:
+            self._in_programmazione = True
+            self._prog_depth = 1
+            return
+
+        if not self._in_programmazione:
+            return
+
+        if tag == "div":
+            self._prog_depth += 1
+
+        if tag == "div" and "film" in classes and not self._in_film:
+            self._in_film = True
+            self._film_depth = 1
+            self._current_title = ""
+            self._current_orari = ""
+            return
+
+        if self._in_film:
+            if self._in_orari:
+                self._orari_buf.append(" ")
+            if tag == "div":
+                self._film_depth += 1
+                if self._in_orari:
+                    self._orari_depth += 1
+                elif "film-orari" in classes:
+                    self._in_orari = True
+                    self._orari_depth = 1
+                    self._orari_buf = []
+            elif tag == "h3" and "film-title" in classes:
+                self._in_film_title = True
+                self._title_buf = []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "h1" and self._in_h1:
+            self._in_h1 = False
+            self._in_page_header = False
+            self.cinema_name = re.sub(r"\s+", " ", "".join(self._h1_buf)).strip()
+        elif tag == "address" and self._in_address:
+            self._in_address = False
+            self.address = re.sub(r"\s+", " ", "".join(self._addr_buf)).strip()
+
+        if not self._in_programmazione:
+            return
+
+        if self._in_film:
+            if tag == "h3" and self._in_film_title:
+                self._in_film_title = False
+                self._current_title = re.sub(
+                    r"\s+", " ", "".join(self._title_buf)
+                ).strip()
+            elif tag == "div":
+                if self._in_orari:
+                    self._orari_depth -= 1
+                    if self._orari_depth == 0:
+                        self._in_orari = False
+                        self._current_orari = re.sub(
+                            r"\s+", " ", "".join(self._orari_buf)
+                        ).strip()
+                self._film_depth -= 1
+                if self._film_depth == 0:
+                    if self._current_title:
+                        self.films.append((self._current_title, self._current_orari))
+                    self._in_film = False
+
+        if tag == "div":
+            self._prog_depth -= 1
+            if self._prog_depth <= 0:
+                self._in_programmazione = False
+
+    def handle_data(self, data: str) -> None:
+        if self._in_h1:
+            self._h1_buf.append(data)
+        if self._in_address:
+            self._addr_buf.append(data)
+        if self._in_film_title:
+            self._title_buf.append(data)
+        if self._in_orari:
+            self._orari_buf.append(data)
+
+
+def parse_appuntamento_html(
+    page_html: str,
+    today: date,
+    label: str,
+    url: str = "",
+    localita_tokens=None,
 ) -> tuple[str, dict[str, dict]]:
-    """Today's programme from a cinema page on appuntamentoalcinema.it.
+    """Parse an appuntamentoalcinema.it cinema page HTML into today's programme."""
+    parser = _AacCinemaPageParser()
+    parser.feed(page_html)
+    parser.close()
 
-    ANICA's site (the same source the Madison fetcher already uses as
-    a fallback) lists the day's films with an "Orari:" line each; it
-    publishes no multi-day schedule, so every screening is dated
-    today. A film listed without an "Orari:" line is kept with the
-    "orari da confermare" flag instead of being dropped.
-    """
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
-        page = browser.new_page(locale="it-IT", user_agent=USER_AGENT)
-        try:
-            page.goto(url, wait_until="domcontentloaded", timeout=60000)
-            page.wait_for_timeout(4000)
-            page.locator("body").wait_for(timeout=15000)
-            text = page.evaluate("() => document.body.innerText")
-        except (PlaywrightTimeoutError, PlaywrightError) as exc:
-            raise UpdateError(
-                f"Errore caricando la programmazione da {url}: {exc}"
-            ) from exc
-        finally:
-            browser.close()
+    map_entries = _extract_aac_map_cinemas(page_html)
+    map_info = map_entries[0] if map_entries else {}
 
-    lines = [line.strip() for line in text.splitlines()]
-    lines = [line for line in lines if line]
-    start = None
-    for index, line in enumerate(lines):
-        if fold(line) == "in programmazione":
-            start = index + 1
-    if start is None:
-        return label, {}
-    check_source_locality(lines[: start - 1], localita_tokens, label, url)
-    region: list[str] = []
-    for line in lines[start:]:
-        if fold(line).startswith("appuntamento al cinema") or fold(
-            line
-        ).startswith("privacy policy"):
-            break
-        region.append(line)
-
-    def is_title(index: int) -> bool:
-        line = region[index]
-        if len(line) < 2 or fold(line).startswith(_AAC_SKIP_PREFIXES):
-            return False
-        for nxt in region[index + 1:index + 4]:
-            head = fold(nxt)
-            if head.startswith("orari") or head.startswith(
-                ("regia di", "titolo originale")
-            ):
-                return True
-        return False
+    header_lines = [
+        part
+        for part in (
+            parser.cinema_name,
+            parser.address,
+            map_info.get("name"),
+            map_info.get("address"),
+        )
+        if isinstance(part, str) and part.strip()
+    ]
+    check_source_locality(header_lines, localita_tokens, label, url)
 
     by_title: dict[str, dict] = {}
-    index = 0
-    while index < len(region):
-        if not is_title(index):
-            index += 1
+    for title, raw_orari in parser.films:
+        times = sorted(
+            {f"{h.zfill(2)}:{m}" for h, m in TIME_RE.findall(raw_orari)}
+        )
+        key = fold(title)
+        if not key:
             continue
-        title = region[index]
-        times: list[str] = []
-        lookahead = index + 1
-        while lookahead < len(region) and lookahead <= index + 3:
-            if fold(region[lookahead]).startswith("orari"):
-                times = [
-                    f"{h.zfill(2)}:{m}"
-                    for h, m in TIME_RE.findall(region[lookahead])
-                ]
-                break
-            if is_title(lookahead):
-                break
-            lookahead += 1
+        existing = by_title.get(key)
+        if existing is not None:
+            merged_times = sorted(
+                set(existing["screenings"][0]["times"]) | set(times)
+            )
+            existing["screenings"][0]["times"] = merged_times
+            if merged_times:
+                existing.pop("orari_da_confermare", None)
+            continue
         entry: dict = {
             "title": title,
             "screenings": [
                 {
                     "day": WEEKDAY_NAMES_IT[today.weekday()],
                     "date": today.isoformat(),
-                    "times": sorted(set(times)),
+                    "times": times,
                 }
             ],
             "coming_soon": False,
         }
         if not times:
             entry["orari_da_confermare"] = True
-        by_title[fold(title)] = entry
-        index = lookahead if lookahead > index else index + 1
+        by_title[key] = entry
     return label, by_title
+
+
+def _fetch_appuntamento_html(url: str, timeout: int = 20) -> str:
+    """Fetch a server-rendered appuntamentoalcinema.it page via stdlib urllib."""
+    jar = CookieJar()
+    opener = build_opener(HTTPCookieProcessor(jar))
+    last_exc: Exception | None = None
+    for attempt in range(3):
+        req = Request(url, headers=_AAC_HEADERS)
+        try:
+            with opener.open(req, timeout=timeout) as response:
+                charset = response.headers.get_content_charset() or "utf-8"
+                return response.read().decode(charset, errors="replace")
+        except HTTPError as exc:
+            last_exc = exc
+            if exc.code in (401, 403) and attempt == 0:
+                jar.clear()
+                continue
+            if _is_transient_error(exc) and attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise UpdateError(
+                f"Errore caricando la programmazione da {url}: {exc}"
+            ) from exc
+        except (URLError, TimeoutError, OSError) as exc:
+            last_exc = exc
+            if attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise UpdateError(
+                f"Errore caricando la programmazione da {url}: {exc}"
+            ) from exc
+    raise UpdateError(f"Errore caricando la programmazione da {url}: {last_exc}")
+
+
+def fetch_appuntamento_programme(
+    url: str, today: date, label: str, localita_tokens=None
+) -> tuple[str, dict[str, dict]]:
+    """Today's programme from a cinema page on appuntamentoalcinema.it.
+
+    ANICA's cinema pages are server-rendered HTML: a plain HTTP GET
+    already returns the venue metadata (<h1>, <address> and
+    window.aacCreaMappaCinema) and the .programmazione block, with no
+    browser required. It publishes no multi-day schedule, so every
+    screening is dated today. A film listed without an "Orari:" block
+    is kept with the "orari da confermare" flag instead of being dropped.
+    """
+    page_html = _fetch_appuntamento_html(url)
+    return parse_appuntamento_html(
+        page_html, today, label, url=url, localita_tokens=localita_tokens
+    )
 
 
 # Folded titles that are the cinema site's own page header, not films:
