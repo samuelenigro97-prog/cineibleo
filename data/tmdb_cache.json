@@ -3066,6 +3066,21 @@
     "vote_average": 7.3,
     "year": 2006
   },
+  "1493004": {
+    "genres": [
+      "Commedia"
+    ],
+    "imdb_id": "tt40073520",
+    "matched_title": "BENTORNATI AL SUD",
+    "overview": "Alberto Colombo (Claudio Bisio), ora in pensione, torna a Castellabate per aiutare l'amico Mattia Volpe (Alessandro Siani) ad aprire un B&B in un vecchio edificio storico, sfidando un gruppo di agguerriti investitori svedesi.",
+    "poster_path": "/ke6Hc1yMzZ45P8mZ73DmatJGJpY.jpg",
+    "release_date_it": "2026-12-25",
+    "runtime": 105,
+    "title_it": "Bentornati al Sud",
+    "trailer_youtube": "1-Wb7cnJSN8",
+    "vote_average": 5.6,
+    "year": 2026
+  },
   "1497464": {
     "genres": [
       "Animazione",
@@ -3245,6 +3260,20 @@
     "vote_average": null,
     "year": 2025
   },
+  "1559982": {
+    "genres": [
+      "Dramma"
+    ],
+    "imdb_id": "tt38884617",
+    "overview": "In Give Me Some Sugah, ispirato all'incredibile storia vera di Lenore Lindsey, una scoperta sconvolgente spinge la proprietaria di una pasticceria di Chicago a recuperare il tempo perduto, rimarginare le ferite del passato e trovare un nuovo senso alla vita attraverso miracoli inaspettati.",
+    "poster_path": "/vMKcxhnR9ZLpJZLADFsFA7D6TP8.jpg",
+    "release_date_it": null,
+    "runtime": 99,
+    "title_it": "Give Me Some Sugah",
+    "trailer_youtube": "Sl9-8c0vkkM",
+    "vote_average": 7.7,
+    "year": 2026
+  },
   "1567605": {
     "genres": [
       "Fantasy",
@@ -3291,6 +3320,21 @@
     "trailer_youtube": "M4T73uO9VxQ",
     "vote_average": 7.5,
     "year": 2026
+  },
+  "1584702": {
+    "genres": [
+      "Documentario"
+    ],
+    "imdb_id": null,
+    "matched_title": "I colori del silenzio",
+    "overview": "Two young siblings, Omar and Mara, have a dream: to start a farming business near the river where they spent their childhood, the Sile. Their story is intertwined with other stories that describe the dramatic change in the landscape and the resulting environmental damage, painting a picture of a polluted waterway, abandoned to neglect and reduced to a mere backdrop for daily activities and tourism.",
+    "poster_path": null,
+    "release_date_it": null,
+    "runtime": 60,
+    "title_it": "I colori del silenzio",
+    "trailer_youtube": null,
+    "vote_average": null,
+    "year": 2025
   },
   "15867": {
     "genres": [
@@ -3451,7 +3495,7 @@
       "Dramma"
     ],
     "imdb_id": "tt39787583",
-    "matched_title": "Nella gioia e nel dolore",
+    "matched_title": "Nella Gioia Nel Dolore",
     "overview": "Adriana Parigi è una diva del cinema, celebrata e amata non solo nel pubblico ma anche nel privato. Ha un gruppo di amici con cui ha un rapporto profondo, un matrimonio che nel tempo si è trasformato e un amore nascosto, sfuggente ma passionale, che non ha mai vissuto davvero. Mentre la sua carriera è all’apice e la sua vita emotiva è sempre più intensa, Adriana inizia lentamente a sgretolarsi. Il tempo e la verità si confondono, costringendo sia lei che le persone che le sono accanto a fare i conti con sé stesse. “Nella gioia e nel dolore” è una promessa ma anche una rivoluzione, una corsa contro il tempo, per fermarlo e rendere eterno anche un solo attimo. Perché la vita può stravolgere tutto, ma non può cancellare quello che conta veramente: le persone, i legami, l’amore.",
     "poster_path": "/3JMWodmlFZj0SFzQ1z03pHFlh3A.jpg",
     "release_date_it": "2026-12-17",
@@ -3616,6 +3660,21 @@
     "trailer_youtube": "wLJ8Z3PDEGU",
     "vote_average": 7.1,
     "year": 1985
+  },
+  "1698043": {
+    "genres": [
+      "Commedia"
+    ],
+    "imdb_id": "tt42697958",
+    "matched_title": "Salute!",
+    "overview": "Un chirurgo estetico che passa più tempo sui social che in corsia. Una primaria che si fa in quattro per i suoi pazienti e non molla mai. Un incidente con un camion che trasporta zampogne. Una regione che forse non esiste dove si trova l’ospedale più pazzo e umano del mondo. Il Sant’Onofrio Martire non è solo un policlinico ma un microcosmo coloratissimo popolato da infermieri che ballano lo Joropo, pazienti che fanno i medici, corsie dove si mangiano cotolette e pallotte cacio e ova.",
+    "poster_path": "/8pyA3EYw0peYDI64l53SvRkUb4G.jpg",
+    "release_date_it": "2026-12-25",
+    "runtime": 97,
+    "title_it": "Salute!",
+    "trailer_youtube": "bRp3Zu8dhA4",
+    "vote_average": 5.2,
+    "year": 2026
   },
   "1708090": {
     "genres": [
@@ -6051,6 +6110,22 @@
     "trailer_youtube": "95j_EVjYI_M",
     "vote_average": 8.2,
     "year": 2022
+  },
+  "36362": {
+    "genres": [
+      "Dramma",
+      "Storia"
+    ],
+    "imdb_id": "tt0055047",
+    "matched_title": "Il Re Dei Re - La Più Grande Storia Mai",
+    "overview": "Il film inizia con la nascita di Gesù, nel quadro di una situazione particolarmente travagliata a causa della spietata dominazione romana sul territorio di Giudea. La vita di Cristo viene poi narrata secondo le tappe consuete dalla strage degli innocenti da parte di Erode, al lavoro di Gesù come falegname, dalle tentazioni, alla predicazione fino alla crocefissione e alla resurrezione. Un kolossal religioso, tra spettacolo hollywoodiano e ricostruzione storica fantasiosa. Ray accentua la lettura \"politica\" della vicenda soprattutto nelle figure di Barabba e di Giuda, visti come ribelli al potere della dominazione di Roma.",
+    "poster_path": "/oZl1W0kRjoSdfBOM71sQwKESgiQ.jpg",
+    "release_date_it": null,
+    "runtime": 168,
+    "title_it": "Il re dei re",
+    "trailer_youtube": "iHEPRuWNF1A",
+    "vote_average": 7.1,
+    "year": 1961
   },
   "364433": {
     "genres": [
