@@ -3989,6 +3989,21 @@
     "vote_average": 6.8,
     "year": 2014
   },
+  "1882441": {
+    "genres": [
+      "Commedia"
+    ],
+    "imdb_id": "tt43576854",
+    "matched_title": "Vietato Ai Minorati",
+    "overview": "Il film segna il ritorno al cinema di Duro con uno stile provocatorio e fuori dagli schemi, affrontando con ironia dissacrante i temi legati alla paternità e al mondo della sindrome di Down.",
+    "poster_path": "/6AUPTAtrUXATdcfSaHc0NRsQJoO.jpg",
+    "release_date_it": "2027-01-06",
+    "runtime": 84,
+    "title_it": "Vietato ai minorati",
+    "trailer_youtube": "VrLgoVX_6yM",
+    "vote_average": null,
+    "year": 2027
+  },
   "18872": {
     "genres": [
       "Dramma"
